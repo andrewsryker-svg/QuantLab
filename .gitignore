@@ -1,0 +1,20 @@
+# Compiled programs
+quantlab
+*.o
+*.out
+
+# Build directories
+build/
+cmake-build-*/
+
+# Python
+__pycache__/
+.venv/
+*.pyc
+
+# macOS
+.DS_Store
+
+# Local datasets
+data/*
+!data/.gitkeep
