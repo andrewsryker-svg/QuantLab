@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Analyze daily market excess returns from the French 3-factor archive.
+
+Uses the Python standard library only. Returns are treated as decimal simple
+returns after converting the source's percent units. This is a descriptive
+historical study, not a forecasting or trading strategy.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import statistics
+import zipfile
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from typing import List, Tuple
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_ARCHIVE = ROOT / "data" / "F-F_Research_Data_Factors_daily_TXT.zip"
+DEFAULT_MANIFEST = ROOT / "data" / "F-F_Research_Data_Factors_daily.manifest.json"
+EXPECTED_COLUMNS = ("Mkt-RF", "SMB", "HML", "RF")
+
+
+@dataclass(frozen=True)
+class Observation:
+    day: date
+    market_excess: float
+    risk_free: float
+
+
+def parse_archive(path: Path) -> Tuple[List[Observation], str]:
+    """Parse and strictly validate the daily table from the source ZIP."""
+    with zipfile.ZipFile(path) as archive:
+        members = [name for name in archive.namelist() if name.endswith(".txt")]
+        if len(members) != 1:
+            raise ValueError(f"Expected one text file in archive; found {len(members)}")
+        text = archive.read(members[0]).decode("utf-8-sig")
+
+    lines = text.splitlines()
+    header_index = next(
+        (i for i, line in enumerate(lines)
+         if all(column in line.split() for column in EXPECTED_COLUMNS)),
+        None,
+    )
+    if header_index is None:
+        raise ValueError(f"Could not find expected columns {EXPECTED_COLUMNS}")
+    header = lines[header_index].split()
+    if tuple(header) != EXPECTED_COLUMNS:
+        raise ValueError(f"Unexpected schema: {header!r}")
+
+    observations: List[Observation] = []
+    previous_day = None
+    for line_number, line in enumerate(lines[header_index + 1:], header_index + 2):
+        fields = line.split()
+        if not fields:
+            if observations:
+                break  # Ignore the later monthly table in this combined source file.
+            continue
+        if len(fields) != len(EXPECTED_COLUMNS) + 1 or not fields[0].isdigit():
+            if observations:
+                break
+            raise ValueError(f"Malformed daily row at line {line_number}: {line!r}")
+        try:
+            day = date(int(fields[0][:4]), int(fields[0][4:6]), int(fields[0][6:8]))
+            values = [float(value) for value in fields[1:]]
+        except (ValueError, IndexError) as error:
+            raise ValueError(f"Invalid daily row at line {line_number}: {line!r}") from error
+        if not all(math.isfinite(value) for value in values):
+            raise ValueError(f"Non-finite data at line {line_number}")
+        if any(value <= -99.0 for value in values):
+            raise ValueError(f"Missing-value sentinel at line {line_number}")
+        if previous_day is not None and day <= previous_day:
+            raise ValueError(f"Dates are not strictly increasing at line {line_number}")
+        observations.append(Observation(day, values[0] / 100.0, values[3] / 100.0))
+        previous_day = day
+
+    if len(observations) < 2:
+        raise ValueError("Dataset must contain at least two daily observations")
+    return observations, members[0]
+
+
+def quantile(sorted_values: List[float], probability: float) -> float:
+    """Linear interpolation between adjacent order statistics."""
+    position = probability * (len(sorted_values) - 1)
+    lower = int(position)
+    upper = min(lower + 1, len(sorted_values) - 1)
+    weight = position - lower
+    return sorted_values[lower] * (1.0 - weight) + sorted_values[upper] * weight
+
+
+def sample_skewness(values: List[float]) -> float:
+    mean = statistics.mean(values)
+    m2 = math.fsum((x - mean) ** 2 for x in values) / len(values)
+    m3 = math.fsum((x - mean) ** 3 for x in values) / len(values)
+    return m3 / (m2 ** 1.5) if m2 > 0 else float("nan")
+
+
+def excess_kurtosis(values: List[float]) -> float:
+    mean = statistics.mean(values)
+    m2 = math.fsum((x - mean) ** 2 for x in values) / len(values)
+    m4 = math.fsum((x - mean) ** 4 for x in values) / len(values)
+    return m4 / (m2 * m2) - 3.0 if m2 > 0 else float("nan")
+
+
+def autocorrelation(values: List[float], lag: int) -> float:
+    if lag <= 0 or lag >= len(values):
+        raise ValueError("lag must be between 1 and len(values)-1")
+    mean = statistics.mean(values)
+    denominator = math.fsum((x - mean) ** 2 for x in values)
+    numerator = math.fsum(
+        (values[i] - mean) * (values[i - lag] - mean)
+        for i in range(lag, len(values))
+    )
+    return numerator / denominator if denominator else float("nan")
+
+
+def analyze(observations: List[Observation]) -> dict:
+    returns = [row.market_excess for row in observations]
+    ordered = sorted(returns)
+    count = len(returns)
+    daily_mean = statistics.mean(returns)
+    daily_volatility = statistics.stdev(returns)
+    annualization = math.sqrt(252.0)
+    squared = [value * value for value in returns]
+    absolute = [abs(value) for value in returns]
+    lower_tail = [value for value in returns if value <= quantile(ordered, 0.05)]
+
+    return {
+        "observations": count,
+        "start_date": observations[0].day.isoformat(),
+        "end_date": observations[-1].day.isoformat(),
+        "market_excess_return": {
+            "mean_daily_percent": daily_mean * 100.0,
+            "mean_annualized_percent_simple": daily_mean * 252.0 * 100.0,
+            "volatility_daily_percent": daily_volatility * 100.0,
+            "volatility_annualized_percent": daily_volatility * annualization * 100.0,
+            "skewness_moment": sample_skewness(returns),
+            "excess_kurtosis_moment": excess_kurtosis(returns),
+            "quantiles_daily_percent": {
+                f"{int(p * 100)}%": quantile(ordered, p) * 100.0
+                for p in (0.01, 0.05, 0.5, 0.95, 0.99)
+            },
+            "worst_5_percent_mean_daily_percent": statistics.mean(lower_tail) * 100.0,
+            "acf_lag1_returns": autocorrelation(returns, 1),
+            "acf_lag1_absolute_returns": autocorrelation(absolute, 1),
+            "acf_lag1_squared_returns": autocorrelation(squared, 1),
+        },
+        "method": {
+            "factor": "Mkt-RF (market excess return)",
+            "source_units": "percent per day",
+            "analysis_units": "decimal simple returns; displayed as percent",
+            "annualization": "252 trading days; descriptive convention",
+            "quantiles": "linear interpolation between order statistics",
+            "volatility_clustering_proxies": "lag-1 ACF of absolute and squared returns",
+            "caveat": "No formal hypothesis test or forecast is performed.",
+        },
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive", type=Path, default=DEFAULT_ARCHIVE)
+    parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    parser.add_argument("--output", type=Path, default=None)
+    args = parser.parse_args()
+
+    observations, member = parse_archive(args.archive)
+    result = analyze(observations)
+    result["source"] = json.loads(args.manifest.read_text(encoding="utf-8"))
+    result["source"]["archive_member"] = member
+    rendered = json.dumps(result, indent=2, allow_nan=False) + "\n"
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(rendered, encoding="utf-8")
+        print(f"Wrote {args.output}")
+    else:
+        print(rendered, end="")
+
+
+if __name__ == "__main__":
+    main()

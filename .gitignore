@@ -19,3 +19,4 @@ __pycache__/
 # Local datasets
 data/*
 !data/.gitkeep
+!data/README.md

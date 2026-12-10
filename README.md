@@ -94,3 +94,25 @@ docs/            Project handoff and design notes
 4. Consider an interactive dashboard after the research layer is stable.
 
 See [docs/CODEX_HANDOFF.md](docs/CODEX_HANDOFF.md) for current implementation details, test coverage, and the next engineering milestone.
+
+## Daily market-return study
+
+The first empirical research workflow uses the daily Fama/French 3-factor archive from the [Kenneth R. French Data Library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html). It analyzes `Mkt-RF`, the market excess return, rather than treating that factor as an index price or total market return. Source values are percentages; the analyzer converts them to decimal simple returns before calculating statistics.
+
+Fetch a local snapshot and provenance manifest, then analyze it:
+
+```bash
+python3 python-research/fetch_french_factors.py
+python3 python-research/analyze_market_returns.py
+python3 -m unittest discover -s python-research/tests -v
+```
+
+The report includes daily and conventionally annualized mean/volatility, moment skewness and excess kurtosis, interpolated quantiles, mean return in the worst 5% of days, and lag-one autocorrelation for raw, absolute, and squared returns. Absolute/squared-return autocorrelation is a descriptive proxy for volatility clustering, not a formal test. Raw data and provenance are kept under `data/`, which is ignored by Git; the manifest records the source URL, retrieval time, archive hash, and units. Verify current source terms before redistributing downloaded data.
+
+This factor file is a research return series; it is not OHLCV data for individual securities. The source notes that its daily history starts in 1926 and that the CRSP input format changed in the January 2025 release. See the [factor construction notes](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/f-f_factors.html). The current downloaded snapshot ends October 30, 2026, so results do not cover later dates.
+
+To write a machine-readable report locally without printing it to the terminal:
+
+```bash
+python3 python-research/analyze_market_returns.py --output work/market_returns_report.json
+```

@@ -1,0 +1,60 @@
+# Daily market excess-return study
+
+## Research question
+
+How do the empirical distribution and short-run dependence of daily U.S. market excess returns compare with simple GBM-style assumptions of thin-tailed, independent increments?
+
+## Data and provenance
+
+- Source: Kenneth R. French Data Library, Fama/French 3 Factors [Daily].
+- Direct archive: `https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_Factors_daily_TXT.zip`
+- Variables in the downloaded file: `Mkt-RF`, `SMB`, `HML`, and `RF`.
+- Study target: `Mkt-RF`, market return less risk-free return. It is not total market return or an index price.
+- Source units: percentage points per day. The analysis divides by 100 and operates on decimal simple returns.
+- Retrieval time, byte count, archive hash, and exact URL are captured in the local ignored JSON manifest next to the archive.
+- The archive header reports use of the 202610 CRSP database. The observed dates span 1926-07-01 through 2026-10-30 (26,360 observations).
+- French Library notes: daily factor history is available from July 1926 and source return data may be revised; factor construction and the change from CRSP FIZ to CIZ are documented on the [library page](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html) and [factor notes](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/f-f_factors.html).
+
+Raw data is not committed. Its use and redistribution terms must be checked before publishing or bundling the archive.
+
+## Method
+
+The dependency-free parser checks the ZIP structure, expected file count, schema, valid calendar dates, finite values, source missing-value sentinels, and strictly increasing dates. The source file appends a monthly table after the daily section; parsing stops at the blank separator after daily rows.
+
+Metrics are descriptive:
+
+- Mean and sample standard deviation of daily returns.
+- Simple annualized mean (`252 * daily mean`) and annualized volatility (`sqrt(252) * daily standard deviation`). These are conventions, not compounded forecasts.
+- Moment skewness and excess kurtosis.
+- Linearly interpolated 1%, 5%, 50%, 95%, and 99% quantiles.
+- Mean of returns at or below the empirical 5th percentile.
+- Lag-one autocorrelation of returns, absolute returns, and squared returns.
+
+No stationarity claim, formal significance test, causal claim, strategy, or forecast is made. Autocorrelation of absolute or squared returns is a diagnostic for volatility clustering, not a standalone inferential test.
+
+## Snapshot results
+
+| Measure | Result |
+|---|---:|
+| Daily mean | 0.03099% |
+| Annualized simple mean | 7.8095% |
+| Daily volatility | 1.0768% |
+| Annualized volatility | 17.0936% |
+| Moment skewness | -0.1587 |
+| Moment excess kurtosis | 16.1266 |
+| 1% daily quantile | -3.0700% |
+| 5% daily quantile | -1.5800% |
+| Worst 5% mean | -2.5798% |
+| Lag-one ACF, raw returns | 0.0458 |
+| Lag-one ACF, absolute returns | 0.2987 |
+| Lag-one ACF, squared returns | 0.2594 |
+
+These snapshot numbers are produced by `python-research/analyze_market_returns.py` and should be regenerated from the local archive and manifest. A higher lag-one ACF for magnitudes than for raw returns is consistent with volatility clustering in this sample. Large excess kurtosis indicates a distribution with substantially heavier tails than a Gaussian with the same variance. These descriptive comparisons alone do not establish statistical significance or predict future returns.
+
+## Reproduce
+
+```bash
+python3 python-research/fetch_french_factors.py
+python3 python-research/analyze_market_returns.py
+python3 -m unittest discover -s python-research/tests -v
+```
