@@ -62,6 +62,10 @@ def summarized(values):
             name: result["exception_rate_block_bootstrap_95_percent_interval"]
             for name, result in evaluation["aggregate_benchmarks"].items()
         },
+        "christoffersen_independence": {
+            name: result["christoffersen_independence"]
+            for name, result in evaluation["aggregate_benchmarks"].items()
+        },
         "fold_rates": [
             {name: result["exception_rate_percent"] for name, result in fold["benchmarks"].items()}
             for fold in evaluation["fold_results"]

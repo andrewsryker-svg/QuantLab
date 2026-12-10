@@ -345,17 +345,23 @@ def rolling_var_backtest(
         current_run = current_run + 1 if exception else 0
         longest_run = max(longest_run, current_run)
     total = len(exceptions)
-    if exception_count == 0 or exception_count == total:
-        kupiec_lr = 0.0 if exception_count == 0 else float("inf")
-        kupiec_p_value = 1.0 if exception_count == 0 else 0.0
+    lr_null = bernoulli_log_likelihood(exception_count, total, tail_probability)
+    lr_alt = bernoulli_log_likelihood(exception_count, total, exception_rate)
+    kupiec_lr = max(0.0, 2.0 * (lr_alt - lr_null))
+    kupiec_p_value = chi_square_survival(kupiec_lr, 1)
+    if len(exceptions) >= 2:
+        independence = christoffersen_independence(exceptions)
+        conditional_lr = kupiec_lr + independence["likelihood_ratio_statistic"]
+        conditional_coverage = {
+            "likelihood_ratio_statistic": conditional_lr,
+            "degrees_of_freedom": 2,
+            "p_value_chi_square_approx": chi_square_survival(conditional_lr, 2),
+            "null_hypothesis": "exception rate is nominal and exceptions are independent",
+            "caveat": "Asymptotic diagnostic; rolling forecast and heavy-tail assumptions may invalidate calibration.",
+        }
     else:
-        observed_rate = exception_rate
-        lr_null = (total - exception_count) * math.log(1.0 - tail_probability)
-        lr_null += exception_count * math.log(tail_probability)
-        lr_alt = (total - exception_count) * math.log(1.0 - observed_rate)
-        lr_alt += exception_count * math.log(observed_rate)
-        kupiec_lr = max(0.0, -2.0 * (lr_null - lr_alt))
-        kupiec_p_value = chi_square_survival(kupiec_lr, 1)
+        independence = {"unavailable_reason": "at least two exception indicators are required"}
+        conditional_coverage = {"unavailable_reason": "at least two exception indicators are required"}
     return {
         "window_trading_days": window,
         "confidence_level_percent": confidence_level * 100.0,
@@ -372,6 +378,8 @@ def rolling_var_backtest(
             "null_hypothesis": "exception probability equals nominal tail probability",
             "caveat": "Standard test assumes independent exceptions; overlapping rolling estimates violate that assumption.",
         },
+        "christoffersen_independence": independence,
+        "christoffersen_conditional_coverage": conditional_coverage,
         "exceptions": [
             {"index": forecast["index"], "realized_return_percent": forecast["realized_return_percent"],
              "var_loss_percent": forecast["var_loss_percent"]}
@@ -382,6 +390,75 @@ def rolling_var_backtest(
             "Historical rolling-window evaluation is not independent out-of-sample validation; "
             "windows overlap, and model selection or source revisions can bias interpretation."
         ),
+    }
+
+
+def bernoulli_log_likelihood(successes: int, total: int, probability: float) -> float:
+    """Log likelihood, with zero-count terms handled at probability boundaries."""
+    failures = total - successes
+    result = 0.0
+    if successes:
+        if probability <= 0.0:
+            return float("-inf")
+        result += successes * math.log(probability)
+    if failures:
+        if probability >= 1.0:
+            return float("-inf")
+        result += failures * math.log1p(-probability)
+    return result
+
+
+def christoffersen_independence(flags: List[bool]) -> dict:
+    """First-order Markov likelihood-ratio test for independent exceptions."""
+    if len(flags) < 2:
+        raise ValueError("at least two exception indicators are required")
+    n00 = n01 = n10 = n11 = 0
+    for previous, current in zip(flags, flags[1:]):
+        if previous:
+            n11 += int(current)
+            n10 += int(not current)
+        else:
+            n01 += int(current)
+            n00 += int(not current)
+    total = n00 + n01 + n10 + n11
+    transition_exceptions = n01 + n11
+    unconditional = transition_exceptions / total
+    p01 = n01 / (n00 + n01) if n00 + n01 else unconditional
+    p11 = n11 / (n10 + n11) if n10 + n11 else unconditional
+    ll_markov = bernoulli_log_likelihood(n01, n00 + n01, p01)
+    ll_markov += bernoulli_log_likelihood(n11, n10 + n11, p11)
+    ll_iid = bernoulli_log_likelihood(transition_exceptions, total, unconditional)
+    statistic = max(0.0, 2.0 * (ll_markov - ll_iid))
+    return {
+        "transition_counts": {"n00": n00, "n01": n01, "n10": n10, "n11": n11},
+        "likelihood_ratio_statistic": statistic,
+        "degrees_of_freedom": 1,
+        "p_value_chi_square_approx": chi_square_survival(statistic, 1),
+        "null_hypothesis": "exception probability does not depend on the previous day's exception",
+        "caveat": "Asymptotic first-order Markov diagnostic; sparse exception transitions can make calibration poor.",
+    }
+
+
+def christoffersen_conditional_coverage(flags: List[bool], confidence_level: float) -> dict:
+    """Combine unconditional coverage and first-order exception independence LR tests."""
+    if len(flags) < 2:
+        raise ValueError("at least two exception indicators are required")
+    alpha = 1.0 - confidence_level
+    unconditional = sum(flags) / len(flags)
+    lr_uc = 2.0 * (
+        bernoulli_log_likelihood(sum(flags), len(flags), unconditional)
+        - bernoulli_log_likelihood(sum(flags), len(flags), alpha)
+    )
+    independence = christoffersen_independence(flags)
+    statistic = max(0.0, lr_uc) + independence["likelihood_ratio_statistic"]
+    return {
+        "likelihood_ratio_statistic": statistic,
+        "degrees_of_freedom": 2,
+        "p_value_chi_square_approx": chi_square_survival(statistic, 2),
+        "unconditional_coverage_lr_statistic": max(0.0, lr_uc),
+        "independence_lr_statistic": independence["likelihood_ratio_statistic"],
+        "null_hypothesis": "exception rate is nominal and exceptions are independent",
+        "caveat": "Asymptotic diagnostic; rolling forecast and heavy-tail assumptions may invalidate calibration.",
     }
 
 
@@ -598,6 +675,14 @@ def rolling_origin_var_evaluation(
                     block_length=min(20, evaluation_size),
                     replications=1000, seed=20261209,
                 ),
+            "christoffersen_independence": christoffersen_independence(
+                [flag for fold_result in fold_results
+                 for flag in fold_result["_exception_flags"][name]]
+            ),
+            "christoffersen_conditional_coverage": christoffersen_conditional_coverage(
+                [flag for fold_result in fold_results
+                 for flag in fold_result["_exception_flags"][name]], confidence_level
+            ),
         }
     for fold_result in fold_results:
         del fold_result["_exception_flags"]

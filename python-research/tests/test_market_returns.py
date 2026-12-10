@@ -17,6 +17,8 @@ from analyze_market_returns import (
     chronological_var_holdout,
     rolling_origin_var_evaluation,
     moving_block_bootstrap_proportion_interval,
+    christoffersen_independence,
+    christoffersen_conditional_coverage,
     moving_block_bootstrap_volatility_interval,
     parse_archive,
 )
@@ -207,6 +209,31 @@ class MarketReturnReaderTests(unittest.TestCase):
         self.assertLessEqual(lower, upper)
         self.assertGreaterEqual(lower, 0.0)
         self.assertLessEqual(upper, 100.0)
+
+    def test_christoffersen_detects_exception_clustering(self) -> None:
+        clustered = [False] * 80 + [True] * 10 + [False] * 80 + [True] * 10
+        dispersed = [value for pair in [(False,) * 8 + (True,) for _ in range(20)] for value in pair]
+        clustered_result = christoffersen_independence(clustered)
+        dispersed_result = christoffersen_independence(dispersed)
+        self.assertGreater(
+            clustered_result["likelihood_ratio_statistic"],
+            dispersed_result["likelihood_ratio_statistic"],
+        )
+
+    def test_christoffersen_handles_no_exceptions(self) -> None:
+        result = christoffersen_independence([False] * 20)
+        self.assertEqual(result["likelihood_ratio_statistic"], 0.0)
+        self.assertEqual(result["p_value_chi_square_approx"], 1.0)
+
+    def test_conditional_coverage_combines_both_likelihood_ratios(self) -> None:
+        flags = [False, True, False, False, True, False, False, False] * 20
+        result = christoffersen_conditional_coverage(flags, 0.95)
+        self.assertAlmostEqual(
+            result["likelihood_ratio_statistic"],
+            result["unconditional_coverage_lr_statistic"]
+            + result["independence_lr_statistic"],
+        )
+        self.assertEqual(result["degrees_of_freedom"], 2)
 
     def test_rejects_missing_value_sentinel(self) -> None:
         path = self.make_archive(
