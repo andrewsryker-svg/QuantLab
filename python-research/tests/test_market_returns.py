@@ -13,6 +13,7 @@ from analyze_market_returns import (
     chi_square_survival,
     ljung_box,
     historical_var_expected_shortfall,
+    rolling_var_backtest,
     moving_block_bootstrap_volatility_interval,
     parse_archive,
 )
@@ -109,6 +110,21 @@ class MarketReturnReaderTests(unittest.TestCase):
     def test_var_rejects_invalid_confidence_level(self) -> None:
         with self.assertRaisesRegex(ValueError, "confidence_level"):
             historical_var_expected_shortfall([0.1, -0.1], 1.0)
+
+    def test_rolling_var_backtest_uses_prior_window_only(self) -> None:
+        returns = [0.01, 0.02, 0.03, 0.04, 0.05, -0.50]
+        result = rolling_var_backtest(
+            returns, window=5, confidence_level=0.80
+        )
+        self.assertEqual(result["evaluation_observations"], 1)
+        self.assertEqual(result["exception_count"], 1)
+        self.assertEqual(result["longest_consecutive_exception_run"], 1)
+        self.assertEqual(result["exceptions"][0]["index"], 5)
+        self.assertIn("kupiec_unconditional_coverage", result)
+
+    def test_rolling_var_backtest_rejects_invalid_window(self) -> None:
+        with self.assertRaisesRegex(ValueError, "window"):
+            rolling_var_backtest([0.1, -0.1], window=2, confidence_level=0.95)
 
     def test_rejects_missing_value_sentinel(self) -> None:
         path = self.make_archive(

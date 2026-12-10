@@ -30,6 +30,8 @@ Metrics are descriptive:
 - Mean of returns at or below the empirical 5th percentile.
 - Historical 95% and 99% one-day VaR and Expected Shortfall (ES), reported as positive losses. VaR uses the linear-interpolated return quantile; ES averages observed returns at or below that cutoff.
 - Rolling 252-observation historical VaR and ES, summarized by their 10%, 50%, 90%, and 99% quantiles.
+- A prior-only rolling historical VaR backtest: each observation is tested against the lower-tail cutoff estimated from the previous 252 observations, with exception counts and consecutive-run diagnostics.
+- A Kupiec unconditional-coverage likelihood-ratio diagnostic for the exception rate, with its independent-exception assumption stated explicitly.
 - Lag-one autocorrelation of returns, absolute returns, and squared returns.
 - Ljung–Box portmanteau statistic through lag 10 on squared returns, with an asymptotic chi-square reference tail probability.
 - Summary moments and the pairwise correlation matrix for `Mkt-RF`, `SMB`, and `HML`.
@@ -44,6 +46,8 @@ The block bootstrap resamples circular contiguous blocks to retain some local se
 The Ljung–Box test evaluates a joint zero-autocorrelation null through the selected lag. For squared returns it is commonly used as a volatility-dependence diagnostic. The chi-square p-value is asymptotic; extreme heavy tails can affect its calibration. A reported underflow means the probability is below the floating-point range, not literally zero. Treat it as evidence of dependence in this sample, not as proof of a model or of future predictability.
 
 Historical VaR and ES use empirical market excess returns. A 95% VaR loss of 1.58% means the interpolated 5th-percentile daily excess return is -1.58%. ES averages observations at or below the cutoff; with discrete empirical samples, the realized tail count may differ slightly from exactly 5% or 1%. Rolling windows overlap and are retrospective estimates, not forward-looking forecasts. A market-excess-return loss is not the same as a total-return portfolio loss.
+
+The rolling VaR evaluation uses only the previous 252 observations to set each next-day threshold, avoiding look-ahead within each forecast. It remains an in-sample historical evaluation over a single long dataset; thresholds and evaluation observations form strongly overlapping windows. The Kupiec test compares the observed exception rate with the nominal rate under an independent Bernoulli exception assumption. Since rolling forecasts and returns can be dependent, its asymptotic p-value is only a rough diagnostic here, not calibrated evidence. This is useful for research iteration and software verification, but not independent out-of-sample validation.
 
 ## Snapshot results
 
@@ -74,12 +78,18 @@ Historical VaR and ES use empirical market excess returns. A 95% VaR loss of 1.5
 | Rolling 252-day 95% VaR loss, median | 1.300% |
 | Rolling 252-day 95% ES loss, median | 1.824% |
 | Rolling 252-day 95% ES loss, 99th percentile | 6.201% |
+| Rolling 252-day 95% VaR backtest exceptions | 1,446 / 26,108 (5.539%) |
+| Expected exceptions at nominal 5% | 1,305.4 |
+| Longest consecutive exception run | 5 |
+| Kupiec unconditional-coverage LR statistic | 15.43 |
 
 These snapshot numbers are produced by `python-research/analyze_market_returns.py` and should be regenerated from the local archive and manifest. A higher lag-one ACF for magnitudes than for raw returns is consistent with volatility clustering in this sample. Large excess kurtosis indicates a distribution with substantially heavier tails than a Gaussian with the same variance. These descriptive comparisons alone do not establish statistical significance or predict future returns.
 
 The factor correlation matrix is descriptive and computed on the entire available sample. Rolling volatility uses overlapping windows, so its quantiles are not independent observations. High rolling-volatility quantiles show time variation in realized volatility; they are not estimates of a future volatility forecast.
 
 For block-length sensitivity, 300-replication checks produced intervals of 16.467%–17.865% with 10-day blocks, 16.227%–18.085% with 20-day blocks, and 15.937%–18.226% with 40-day blocks. These checks use the same seed and resampling algorithm; differences reflect block choices and Monte Carlo resampling variation.
+
+The 252-day rolling historical VaR exception rate (5.539%) exceeds its nominal 5% target in this sample. The Kupiec likelihood-ratio statistic is approximately 15.43 (asymptotic chi-square p-value about 0.000086) under its independent-exception null, but overlapping rolling windows and dependent returns violate assumptions behind the standard reference distribution. Treat it as a diagnostic, not a reliable significance claim. Better forecast evaluation requires prespecified holdout data, benchmark models, and dependence-aware uncertainty methods.
 
 ## Decade comparison
 

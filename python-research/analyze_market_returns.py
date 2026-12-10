@@ -277,6 +277,80 @@ def rolling_historical_risk(
     ]
 
 
+def rolling_var_backtest(
+    returns: List[float], *, window: int, confidence_level: float
+) -> dict:
+    """One-step-ahead historical VaR evaluation using prior-only windows."""
+    if window < 2 or window >= len(returns):
+        raise ValueError("window must be between 2 and sample length - 1")
+    if not 0.0 < confidence_level < 1.0:
+        raise ValueError("confidence_level must be strictly between 0 and 1")
+    tail_probability = 1.0 - confidence_level
+    exceptions = []
+    forecasts = []
+    for index in range(window, len(returns)):
+        estimate = historical_var_expected_shortfall(
+            returns[index - window:index], confidence_level
+        )
+        cutoff_return = -estimate["var_loss_percent"] / 100.0
+        exception = returns[index] < cutoff_return
+        forecasts.append({
+            "index": index,
+            "var_loss_percent": estimate["var_loss_percent"],
+            "realized_return_percent": returns[index] * 100.0,
+            "exception": exception,
+        })
+        exceptions.append(exception)
+
+    exception_count = sum(exceptions)
+    expected_count = len(exceptions) * tail_probability
+    exception_rate = exception_count / len(exceptions)
+    longest_run = 0
+    current_run = 0
+    for exception in exceptions:
+        current_run = current_run + 1 if exception else 0
+        longest_run = max(longest_run, current_run)
+    total = len(exceptions)
+    if exception_count == 0 or exception_count == total:
+        kupiec_lr = 0.0 if exception_count == 0 else float("inf")
+        kupiec_p_value = 1.0 if exception_count == 0 else 0.0
+    else:
+        observed_rate = exception_rate
+        lr_null = (total - exception_count) * math.log(1.0 - tail_probability)
+        lr_null += exception_count * math.log(tail_probability)
+        lr_alt = (total - exception_count) * math.log(1.0 - observed_rate)
+        lr_alt += exception_count * math.log(observed_rate)
+        kupiec_lr = max(0.0, -2.0 * (lr_null - lr_alt))
+        kupiec_p_value = chi_square_survival(kupiec_lr, 1)
+    return {
+        "window_trading_days": window,
+        "confidence_level_percent": confidence_level * 100.0,
+        "evaluation_observations": len(exceptions),
+        "exception_count": exception_count,
+        "expected_exception_count_under_nominal_rate": expected_count,
+        "exception_rate_percent": exception_rate * 100.0,
+        "nominal_exception_rate_percent": tail_probability * 100.0,
+        "longest_consecutive_exception_run": longest_run,
+        "kupiec_unconditional_coverage": {
+            "likelihood_ratio_statistic": kupiec_lr,
+            "degrees_of_freedom": 1,
+            "p_value_chi_square_approx": kupiec_p_value,
+            "null_hypothesis": "exception probability equals nominal tail probability",
+            "caveat": "Standard test assumes independent exceptions; overlapping rolling estimates violate that assumption.",
+        },
+        "exceptions": [
+            {"index": forecast["index"], "realized_return_percent": forecast["realized_return_percent"],
+             "var_loss_percent": forecast["var_loss_percent"]}
+            for forecast in forecasts if forecast["exception"]
+        ],
+        "method": "Each day is tested against the prior window only; strict return < lower-tail cutoff.",
+        "caveat": (
+            "Historical rolling-window evaluation is not independent out-of-sample validation; "
+            "windows overlap, and model selection or source revisions can bias interpretation."
+        ),
+    }
+
+
 def moving_block_bootstrap_volatility_interval(
     values: List[float], *, block_length: int, replications: int, seed: int
 ) -> dict:
@@ -358,6 +432,7 @@ def analyze(observations: List[Observation]) -> dict:
     rolling_risk = rolling_historical_risk(
         returns, window=risk_window, confidence_level=0.95
     )
+    backtest_window = min(252, len(returns) - 1)
     var_series = [x["var_loss_percent"] for x in rolling_risk]
     es_series = [x["expected_shortfall_loss_percent"] for x in rolling_risk]
     decades = {}
@@ -455,6 +530,9 @@ def analyze(observations: List[Observation]) -> dict:
             },
             "caveat": "Overlapping historical windows; descriptive, not a forecast or backtest.",
         },
+        "historical_var_backtest_95_percent": rolling_var_backtest(
+            returns, window=backtest_window, confidence_level=0.95
+        ),
         "market_volatility_block_bootstrap":
             moving_block_bootstrap_volatility_interval(
                 returns, block_length=min(20, len(returns)),
