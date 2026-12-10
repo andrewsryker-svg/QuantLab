@@ -16,6 +16,7 @@ from analyze_market_returns import (
     rolling_var_backtest,
     chronological_var_holdout,
     rolling_origin_var_evaluation,
+    moving_block_bootstrap_proportion_interval,
     moving_block_bootstrap_volatility_interval,
     parse_archive,
 )
@@ -192,6 +193,20 @@ class MarketReturnReaderTests(unittest.TestCase):
     def test_rolling_origin_rejects_too_few_folds(self) -> None:
         with self.assertRaisesRegex(ValueError, "folds"):
             rolling_origin_var_evaluation([0.01] * 10, folds=1)
+
+    def test_exception_rate_block_bootstrap_is_reproducible(self) -> None:
+        flags = [False, False, True, False, True, False] * 10
+        first = moving_block_bootstrap_proportion_interval(
+            flags, block_length=4, replications=100, seed=7
+        )
+        second = moving_block_bootstrap_proportion_interval(
+            flags, block_length=4, replications=100, seed=7
+        )
+        self.assertEqual(first, second)
+        lower, upper = first["interval_percent"]
+        self.assertLessEqual(lower, upper)
+        self.assertGreaterEqual(lower, 0.0)
+        self.assertLessEqual(upper, 100.0)
 
     def test_rejects_missing_value_sentinel(self) -> None:
         path = self.make_archive(

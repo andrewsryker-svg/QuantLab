@@ -24,9 +24,11 @@ The second series is the daily [Fama/French 25 portfolios sorted on size and boo
 
 For five sequential non-overlapping rolling-origin forecast blocks, the 26,359 complete dates span 1926-07-01 to 2026-10-30. The first 13,179 observations initialize the models and 13,180 later observations are evaluated. Pooled 95% VaR exception rates were 5.28% expanding historical, 5.45% fixed historical at each origin, and 5.46% Gaussian EWMA (`lambda=0.94`) against a nominal 5%. The worst block rates were 9.33%, 10.13%, and 6.30%, respectively. The wide block variation shows that pooled coverage hides time variation.
 
+Exception-rate uncertainty uses 1,000 circular moving-block bootstrap replications with 20-forecast blocks and seed `20261209`. Approximate percentile intervals were 4.70%–5.93% expanding historical, 4.83%–6.09% fixed historical, and 5.02%–5.91% EWMA. The resampling retains some local clustering in exceptions; it does not establish calibrated coverage because the available exception history is one dependent series and block length is a modeling choice.
+
 ## Decay sensitivity
 
-On the market-excess series with the same five-fold protocol, pooled EWMA exception rates were 5.78% (`lambda=0.90`), 5.49% (0.94), 5.14% (0.97), and 4.58% (0.99). Worst-block rates were 6.83%, 6.22%, 5.77%, and 5.39%. Larger lambda values retain past variance longer and adapt more slowly to recent shocks. These comparisons are descriptive; choosing lambda after seeing the same sample would introduce model-selection bias. No parameter is declared optimal.
+On the market-excess series with the same five-fold protocol, pooled EWMA exception rates were 5.78% (`lambda=0.90`), 5.49% (0.94), 5.14% (0.97), and 4.58% (0.99). Worst-block rates were 6.83%, 6.22%, 5.77%, and 5.39%. At `lambda=0.94`, its 95% block-bootstrap interval was 5.02%–5.93%; the nominal 5% rate is just below this interval under the chosen block procedure, but this should not be treated as a calibrated rejection. Larger lambda values retain past variance longer and adapt more slowly to recent shocks. These comparisons are descriptive; choosing lambda after seeing the same sample would introduce model-selection bias. No parameter is declared optimal.
 
 ## Limitations
 

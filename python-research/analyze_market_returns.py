@@ -387,7 +387,7 @@ def rolling_var_backtest(
 
 def chronological_var_holdout(
     returns: List[float], *, training_fraction: float, confidence_level: float,
-    ewma_decay: float = 0.94,
+    ewma_decay: float = 0.94, _include_exception_flags: bool = False,
 ) -> dict:
     """Compare fixed, expanding, and EWMA-Gaussian VaR on a chronological holdout."""
     if not 0.5 <= training_fraction < 1.0:
@@ -437,11 +437,18 @@ def chronological_var_holdout(
             "exception_rate_percent": 100.0 * count / total,
             "expected_count_at_nominal_rate": total * tail_probability,
             "longest_consecutive_exception_run": max_run(flags),
+            "exception_rate_block_bootstrap_95_percent_interval": (
+                moving_block_bootstrap_proportion_interval(
+                    flags, block_length=min(20, len(flags)),
+                    replications=1000, seed=20261209,
+                )
+                if len(flags) >= 2 else {"unavailable_reason": "at least two forecasts are required"}
+            ),
         }
 
     expanding_first_cutoff = quantile(fixed_sorted, tail_probability)
 
-    return {
+    result = {
         "training_observations": len(training),
         "training_start_index": 0,
         "holdout_observations": len(holdout),
@@ -475,6 +482,13 @@ def chronological_var_holdout(
             "selection limit inference; this is not evidence of investment profitability."
         ),
     }
+    if _include_exception_flags:
+        result["_exception_flags"] = {
+            "expanding_historical": expanding_exceptions,
+            "fixed_training_historical": fixed_exceptions,
+            "ewma_gaussian": ewma_exceptions,
+        }
+    return result
 
 
 def max_run(flags: List[bool]) -> int:
@@ -483,6 +497,44 @@ def max_run(flags: List[bool]) -> int:
         current = current + 1 if flag else 0
         longest = max(longest, current)
     return longest
+
+
+def moving_block_bootstrap_proportion_interval(
+    flags: List[bool], *, block_length: int, replications: int, seed: int
+) -> dict:
+    """Percentile interval for an event rate, resampling circular blocks."""
+    if len(flags) < 2 or block_length < 2 or block_length > len(flags):
+        raise ValueError("block_length must be between 2 and sample length")
+    if replications < 2:
+        raise ValueError("replications must be at least 2")
+    rng = random.Random(seed)
+    block_count = int(math.ceil(len(flags) / float(block_length)))
+    doubled = flags + flags[:block_length - 1]
+    prefix = [0]
+    for flag in doubled:
+        prefix.append(prefix[-1] + int(flag))
+    estimates = []
+    for _ in range(replications):
+        exceptions = 0
+        remaining = len(flags)
+        for _ in range(block_count):
+            start = rng.randrange(len(flags))
+            take = min(block_length, remaining)
+            exceptions += prefix[start + take] - prefix[start]
+            remaining -= take
+            if remaining == 0:
+                break
+        estimates.append(exceptions / len(flags) * 100.0)
+    estimates.sort()
+    return {
+        "level_percent": 95,
+        "block_length_observations": block_length,
+        "replications": replications,
+        "seed": seed,
+        "interval_percent": [quantile(estimates, 0.025), quantile(estimates, 0.975)],
+        "method": "circular moving-block percentile bootstrap of exception indicators",
+        "caveat": "Conditional on this forecast sequence and block length; not a calibrated test of nominal coverage.",
+    }
 
 
 def rolling_origin_var_evaluation(
@@ -512,12 +564,14 @@ def rolling_origin_var_evaluation(
         segment = chronological_var_holdout(
             returns[:end], training_fraction=(start + 0.25) / end,
             confidence_level=confidence_level, ewma_decay=ewma_decay,
+            _include_exception_flags=True,
         )
         fold_results.append({
             "fold": fold + 1,
             "training_observations": start,
             "evaluation_observations": end - start,
             "benchmarks": segment["benchmarks"],
+            "_exception_flags": segment["_exception_flags"],
         })
 
     benchmark_names = fold_results[0]["benchmarks"]
@@ -537,7 +591,16 @@ def rolling_origin_var_evaluation(
                 f["benchmarks"][name]["longest_consecutive_exception_run"]
                 for f in fold_results
             ),
+            "exception_rate_block_bootstrap_95_percent_interval":
+                moving_block_bootstrap_proportion_interval(
+                    [flag for fold_result in fold_results
+                     for flag in fold_result["_exception_flags"][name]],
+                    block_length=min(20, evaluation_size),
+                    replications=1000, seed=20261209,
+                ),
         }
+    for fold_result in fold_results:
+        del fold_result["_exception_flags"]
     return {
         "initial_training_observations": evaluation_start,
         "evaluation_observations": evaluation_size,
