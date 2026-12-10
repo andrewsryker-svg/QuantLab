@@ -29,6 +29,8 @@ Metrics are descriptive:
 - Linearly interpolated 1%, 5%, 50%, 95%, and 99% quantiles.
 - Mean of returns at or below the empirical 5th percentile.
 - Lag-one autocorrelation of returns, absolute returns, and squared returns.
+- Summary moments and the pairwise correlation matrix for `Mkt-RF`, `SMB`, and `HML`.
+- Rolling 21-observation sample volatility for `Mkt-RF`, annualized with `sqrt(252)`; report 10%, 50%, 90%, and 99% quantiles of that volatility series.
 
 No stationarity claim, formal significance test, causal claim, strategy, or forecast is made. Autocorrelation of absolute or squared returns is a diagnostic for volatility clustering, not a standalone inferential test.
 
@@ -48,8 +50,15 @@ No stationarity claim, formal significance test, causal claim, strategy, or fore
 | Lag-one ACF, raw returns | 0.0458 |
 | Lag-one ACF, absolute returns | 0.2987 |
 | Lag-one ACF, squared returns | 0.2594 |
+| Correlation: `Mkt-RF` with `SMB` | -0.1325 |
+| Correlation: `Mkt-RF` with `HML` | 0.1388 |
+| Rolling 21-day annualized volatility, median | 11.181% |
+| Rolling 21-day annualized volatility, 90th percentile | 24.274% |
+| Rolling 21-day annualized volatility, 99th percentile | 53.361% |
 
 These snapshot numbers are produced by `python-research/analyze_market_returns.py` and should be regenerated from the local archive and manifest. A higher lag-one ACF for magnitudes than for raw returns is consistent with volatility clustering in this sample. Large excess kurtosis indicates a distribution with substantially heavier tails than a Gaussian with the same variance. These descriptive comparisons alone do not establish statistical significance or predict future returns.
+
+The factor correlation matrix is descriptive and computed on the entire available sample. Rolling volatility uses overlapping windows, so its quantiles are not independent observations. High rolling-volatility quantiles show time variation in realized volatility; they are not estimates of a future volatility forecast.
 
 ## Reproduce
 

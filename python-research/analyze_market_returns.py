@@ -28,6 +28,8 @@ EXPECTED_COLUMNS = ("Mkt-RF", "SMB", "HML", "RF")
 class Observation:
     day: date
     market_excess: float
+    smb: float
+    hml: float
     risk_free: float
 
 
@@ -74,7 +76,15 @@ def parse_archive(path: Path) -> Tuple[List[Observation], str]:
             raise ValueError(f"Missing-value sentinel at line {line_number}")
         if previous_day is not None and day <= previous_day:
             raise ValueError(f"Dates are not strictly increasing at line {line_number}")
-        observations.append(Observation(day, values[0] / 100.0, values[3] / 100.0))
+        observations.append(
+            Observation(
+                day,
+                values[0] / 100.0,
+                values[1] / 100.0,
+                values[2] / 100.0,
+                values[3] / 100.0,
+            )
+        )
         previous_day = day
 
     if len(observations) < 2:
@@ -117,36 +127,93 @@ def autocorrelation(values: List[float], lag: int) -> float:
     return numerator / denominator if denominator else float("nan")
 
 
+def correlation(left: List[float], right: List[float]) -> float:
+    if len(left) != len(right) or len(left) < 2:
+        raise ValueError("correlation requires equal-length series of at least two values")
+    left_mean = statistics.mean(left)
+    right_mean = statistics.mean(right)
+    left_centered = [x - left_mean for x in left]
+    right_centered = [x - right_mean for x in right]
+    numerator = math.fsum(x * y for x, y in zip(left_centered, right_centered))
+    denominator = math.sqrt(
+        math.fsum(x * x for x in left_centered)
+        * math.fsum(y * y for y in right_centered)
+    )
+    return numerator / denominator if denominator else float("nan")
+
+
+def rolling_sample_volatility(values: List[float], window: int) -> List[float]:
+    if window < 2 or window > len(values):
+        raise ValueError("window must be between 2 and the number of observations")
+    return [
+        statistics.stdev(values[start:start + window])
+        for start in range(len(values) - window + 1)
+    ]
+
+
+def summarize_factor(values: List[float]) -> dict:
+    ordered = sorted(values)
+    daily_mean = statistics.mean(values)
+    daily_volatility = statistics.stdev(values)
+    return {
+        "mean_daily_percent": daily_mean * 100.0,
+        "mean_annualized_percent_simple": daily_mean * 252.0 * 100.0,
+        "volatility_daily_percent": daily_volatility * 100.0,
+        "volatility_annualized_percent": daily_volatility * math.sqrt(252.0) * 100.0,
+        "skewness_moment": sample_skewness(values),
+        "excess_kurtosis_moment": excess_kurtosis(values),
+        "quantiles_daily_percent": {
+            f"{int(p * 100)}%": quantile(ordered, p) * 100.0
+            for p in (0.01, 0.05, 0.5, 0.95, 0.99)
+        },
+    }
+
+
 def analyze(observations: List[Observation]) -> dict:
     returns = [row.market_excess for row in observations]
+    smb = [row.smb for row in observations]
+    hml = [row.hml for row in observations]
     ordered = sorted(returns)
     count = len(returns)
-    daily_mean = statistics.mean(returns)
-    daily_volatility = statistics.stdev(returns)
-    annualization = math.sqrt(252.0)
     squared = [value * value for value in returns]
     absolute = [abs(value) for value in returns]
     lower_tail = [value for value in returns if value <= quantile(ordered, 0.05)]
+    rolling_window = min(21, len(returns))
+    rolling_volatility = rolling_sample_volatility(returns, rolling_window)
+    ordered_rolling_volatility = sorted(rolling_volatility)
 
     return {
         "observations": count,
         "start_date": observations[0].day.isoformat(),
         "end_date": observations[-1].day.isoformat(),
         "market_excess_return": {
-            "mean_daily_percent": daily_mean * 100.0,
-            "mean_annualized_percent_simple": daily_mean * 252.0 * 100.0,
-            "volatility_daily_percent": daily_volatility * 100.0,
-            "volatility_annualized_percent": daily_volatility * annualization * 100.0,
-            "skewness_moment": sample_skewness(returns),
-            "excess_kurtosis_moment": excess_kurtosis(returns),
-            "quantiles_daily_percent": {
-                f"{int(p * 100)}%": quantile(ordered, p) * 100.0
-                for p in (0.01, 0.05, 0.5, 0.95, 0.99)
-            },
+            **summarize_factor(returns),
             "worst_5_percent_mean_daily_percent": statistics.mean(lower_tail) * 100.0,
             "acf_lag1_returns": autocorrelation(returns, 1),
             "acf_lag1_absolute_returns": autocorrelation(absolute, 1),
             "acf_lag1_squared_returns": autocorrelation(squared, 1),
+        },
+        "factor_summaries": {
+            "Mkt-RF": summarize_factor(returns),
+            "SMB": summarize_factor(smb),
+            "HML": summarize_factor(hml),
+        },
+        "factor_correlations": {
+            "columns": ["Mkt-RF", "SMB", "HML"],
+            "matrix": [
+                [correlation(a, b) for b in (returns, smb, hml)]
+                for a in (returns, smb, hml)
+            ],
+        },
+        "rolling_market_volatility": {
+            "window_trading_days": rolling_window,
+            "observations": len(rolling_volatility),
+            "annualized_percent_quantiles": {
+                f"{int(p * 100)}%": quantile(
+                    ordered_rolling_volatility, p
+                ) * math.sqrt(252.0) * 100.0
+                for p in (0.1, 0.5, 0.9, 0.99)
+            },
         },
         "method": {
             "factor": "Mkt-RF (market excess return)",

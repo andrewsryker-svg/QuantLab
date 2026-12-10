@@ -24,21 +24,26 @@ class MarketReturnReaderTests(unittest.TestCase):
         path = self.make_archive(
             "metadata\n Mkt-RF SMB HML RF\n"
             "20240102 1.00 -0.20 0.30 0.01\n"
-            "20240103 -1.00 0.20 -0.30 0.01\n\n"
+            "20240103 -1.00 0.20 -0.30 0.01\n"
+            "20240104 0.50 0.10 -0.10 0.01\n\n"
             " Monthly Returns\n202401 0.5 0.0 0.0 0.1\n"
         )
         observations, member = parse_archive(path)
         self.assertEqual(member, "factors.txt")
-        self.assertEqual(len(observations), 2)
+        self.assertEqual(len(observations), 3)
         self.assertAlmostEqual(observations[0].market_excess, 0.01)
         self.assertAlmostEqual(observations[1].market_excess, -0.01)
+        self.assertAlmostEqual(observations[0].smb, -0.002)
+        self.assertAlmostEqual(observations[0].hml, 0.003)
         report = analyze(observations)
-        self.assertEqual(report["observations"], 2)
+        self.assertEqual(report["observations"], 3)
         self.assertAlmostEqual(
             report["market_excess_return"]["volatility_daily_percent"],
-            1.41421356237,
+            1.04083299973,
             places=8,
         )
+        self.assertIn("factor_correlations", report)
+        self.assertEqual(report["rolling_market_volatility"]["window_trading_days"], 3)
 
     def test_rejects_missing_value_sentinel(self) -> None:
         path = self.make_archive(
