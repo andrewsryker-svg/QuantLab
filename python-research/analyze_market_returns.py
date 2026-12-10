@@ -452,6 +452,79 @@ def max_run(flags: List[bool]) -> int:
     return longest
 
 
+def rolling_origin_var_evaluation(
+    returns: List[float], *, initial_training_fraction: float = 0.50,
+    folds: int = 5, confidence_level: float = 0.95, ewma_decay: float = 0.94,
+) -> dict:
+    """Evaluate VaR models on sequential, non-overlapping forecast blocks."""
+    if not 0.5 <= initial_training_fraction < 1.0:
+        raise ValueError("initial_training_fraction must be in [0.5, 1)")
+    if folds < 2:
+        raise ValueError("folds must be at least 2")
+    if not 0.0 < confidence_level < 1.0:
+        raise ValueError("confidence_level must be strictly between 0 and 1")
+    if len(returns) < folds + 2 or not all(math.isfinite(value) for value in returns):
+        raise ValueError("returns must have enough finite observations for every fold")
+    evaluation_start = int(len(returns) * initial_training_fraction)
+    if evaluation_start < 2:
+        raise ValueError("initial training segment must contain at least two observations")
+    evaluation_size = len(returns) - evaluation_start
+    if evaluation_size < folds:
+        raise ValueError("each fold must contain at least one evaluation observation")
+
+    fold_results = []
+    for fold in range(folds):
+        start = evaluation_start + (evaluation_size * fold) // folds
+        end = evaluation_start + (evaluation_size * (fold + 1)) // folds
+        segment = chronological_var_holdout(
+            returns[:end], training_fraction=(start + 0.25) / end,
+            confidence_level=confidence_level, ewma_decay=ewma_decay,
+        )
+        fold_results.append({
+            "fold": fold + 1,
+            "training_observations": start,
+            "evaluation_observations": end - start,
+            "benchmarks": segment["benchmarks"],
+        })
+
+    benchmark_names = fold_results[0]["benchmarks"]
+    aggregate = {}
+    for name in benchmark_names:
+        count = sum(f["benchmarks"][name]["exception_count"] for f in fold_results)
+        total = sum(f["evaluation_observations"] for f in fold_results)
+        aggregate[name] = {
+            "exception_count": count,
+            "evaluation_observations": total,
+            "exception_rate_percent": 100.0 * count / total,
+            "expected_count_at_nominal_rate": total * (1.0 - confidence_level),
+            "worst_fold_exception_rate_percent": max(
+                f["benchmarks"][name]["exception_rate_percent"] for f in fold_results
+            ),
+            "worst_fold_longest_exception_run": max(
+                f["benchmarks"][name]["longest_consecutive_exception_run"]
+                for f in fold_results
+            ),
+        }
+    return {
+        "initial_training_observations": evaluation_start,
+        "evaluation_observations": evaluation_size,
+        "folds": folds,
+        "confidence_level_percent": confidence_level * 100.0,
+        "nominal_exception_rate_percent": (1.0 - confidence_level) * 100.0,
+        "aggregate_benchmarks": aggregate,
+        "fold_results": fold_results,
+        "method": (
+            "Non-overlapping sequential forecast blocks. At each origin, models are "
+            "initialized using data available up to that origin; each block then scores "
+            "forecasts made before observing that day's return."
+        ),
+        "caveat": (
+            "Fold exception rates are descriptive. Dependence and a small number of "
+            "forecast blocks limit uncertainty claims; the evaluation is not a profitability test."
+        ),
+    }
+
+
 def moving_block_bootstrap_volatility_interval(
     values: List[float], *, block_length: int, replications: int, seed: int
 ) -> dict:
@@ -636,6 +709,13 @@ def analyze(observations: List[Observation]) -> dict:
         ),
         "historical_var_holdout_95_percent": chronological_var_holdout(
             returns, training_fraction=0.70, confidence_level=0.95, ewma_decay=0.94
+        ),
+        "rolling_origin_var_95_percent": (
+            rolling_origin_var_evaluation(
+                returns, initial_training_fraction=0.50, folds=5, confidence_level=0.95
+            )
+            if len(returns) >= 12
+            else {"unavailable_reason": "at least 12 observations are required for five folds"}
         ),
         "market_volatility_block_bootstrap":
             moving_block_bootstrap_volatility_interval(

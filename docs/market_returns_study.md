@@ -32,6 +32,7 @@ Metrics are descriptive:
 - Rolling 252-observation historical VaR and ES, summarized by their 10%, 50%, 90%, and 99% quantiles.
 - A prior-only rolling historical VaR backtest: each observation is tested against the lower-tail cutoff estimated from the previous 252 observations, with exception counts and consecutive-run diagnostics.
 - A chronological 70/30 holdout comparing fixed training-sample historical VaR, expanding historical VaR, and a zero-mean Gaussian EWMA VaR forecast. EWMA variance starts at the training sample mean of squared returns, then updates after each scored day as `v[t+1] = 0.94*v[t] + 0.06*r[t]^2`; its VaR loss is the Gaussian lower-tail quantile times the forecast standard deviation.
+- A five-fold rolling-origin VaR evaluation. The first half of the observations initializes models; the remaining half is evaluated in five consecutive, non-overlapping blocks. Models are reinitialized at each origin using only the history available at that point.
 - A Kupiec unconditional-coverage likelihood-ratio diagnostic for the exception rate, with its independent-exception assumption stated explicitly.
 - Lag-one autocorrelation of returns, absolute returns, and squared returns.
 - Ljung–Box portmanteau statistic through lag 10 on squared returns, with an asymptotic chi-square reference tail probability.
@@ -97,6 +98,18 @@ The split contains 18,452 training observations and 7,908 holdout observations. 
 | EWMA Gaussian (`lambda=0.94`) | 1.68% | 460 / 7,908 | 5.82% | 3 |
 
 EWMA had the exception rate nearest the nominal 5% rate in this particular holdout. This is a useful benchmark result, not proof of superior forecasting: only one chronological split is used, the return process is dependent and heavy-tailed, and EWMA's conditional Gaussian and zero-mean assumptions are simplifications. No parameter was selected using the holdout and no investment profitability is measured. Stronger evaluation should add multiple rolling-origin splits and dependence-aware uncertainty before treating small differences as meaningful.
+
+### Rolling-origin VaR evaluation
+
+The rolling-origin check initializes from the first 13,180 observations, then evaluates the remaining 13,180 observations in five consecutive, non-overlapping blocks. At each block boundary, the historical and EWMA models are reinitialized using prior data; forecasts within a block are scored before the realized return is incorporated. The table reports pooled exceptions and the worst fold's exception rate.
+
+| Benchmark | Exceptions | Pooled rate | Worst fold rate | Nominal rate |
+|---|---:|---:|---:|---:|
+| Expanding historical | 767 / 13,180 | 5.82% | 8.23% | 5% |
+| Fixed historical at each origin | 793 / 13,180 | 6.02% | 9.07% | 5% |
+| EWMA Gaussian (`lambda=0.94`) | 723 / 13,180 | 5.49% | 6.22% | 5% |
+
+EWMA remains closest in pooled coverage, and its worst-fold exception rate is lower than those of the historical benchmarks in this experiment. This still does not demonstrate statistical superiority: exception rates are dependent, the blocks cover only one historical series, and no dependence-robust uncertainty interval is calculated. The result motivates further validation, not a trading rule.
 
 These snapshot numbers are produced by `python-research/analyze_market_returns.py` and should be regenerated from the local archive and manifest. A higher lag-one ACF for magnitudes than for raw returns is consistent with volatility clustering in this sample. Large excess kurtosis indicates a distribution with substantially heavier tails than a Gaussian with the same variance. These descriptive comparisons alone do not establish statistical significance or predict future returns.
 

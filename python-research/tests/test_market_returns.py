@@ -15,6 +15,7 @@ from analyze_market_returns import (
     historical_var_expected_shortfall,
     rolling_var_backtest,
     chronological_var_holdout,
+    rolling_origin_var_evaluation,
     moving_block_bootstrap_volatility_interval,
     parse_archive,
 )
@@ -177,6 +178,20 @@ class MarketReturnReaderTests(unittest.TestCase):
                 [0.01, -0.02, 0.03, -0.01], training_fraction=0.5,
                 confidence_level=5e-324,
             )
+
+    def test_rolling_origin_uses_all_nonoverlapping_evaluation_blocks(self) -> None:
+        returns = [0.01 * ((i % 7) - 3) for i in range(100)]
+        result = rolling_origin_var_evaluation(
+            returns, initial_training_fraction=0.5, folds=5, confidence_level=0.90
+        )
+        self.assertEqual(result["evaluation_observations"], 50)
+        self.assertEqual(result["folds"], 5)
+        for benchmark in result["aggregate_benchmarks"].values():
+            self.assertEqual(benchmark["evaluation_observations"], 50)
+
+    def test_rolling_origin_rejects_too_few_folds(self) -> None:
+        with self.assertRaisesRegex(ValueError, "folds"):
+            rolling_origin_var_evaluation([0.01] * 10, folds=1)
 
     def test_rejects_missing_value_sentinel(self) -> None:
         path = self.make_archive(

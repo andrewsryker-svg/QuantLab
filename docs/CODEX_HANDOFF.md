@@ -59,4 +59,4 @@ The 70/30 chronological VaR holdout compares three 95% one-day VaR rules: fixed 
 
 ## Next milestone
 
-Extend the VaR comparison to multiple rolling-origin evaluation windows and quantify uncertainty in exception rates while accounting for temporal dependence. Keep model choices fixed before each evaluation segment, and report coverage alongside exception clustering. Keep this local UI small while the research and numerical interfaces mature. Independent checks should focus on analytical and forecast-evaluation properties, not equality of pseudorandom samples.
+The analyzer now includes a five-block rolling-origin VaR evaluation with non-overlapping forecast blocks. Next, quantify exception-rate uncertainty in a way that accounts for temporal dependence, then inspect model stability across additional return datasets. Keep model choices fixed before each evaluation segment and report coverage with exception clustering. Keep this local UI small while the research and numerical interfaces mature. Independent checks should focus on analytical and forecast-evaluation properties, not equality of pseudorandom samples.
