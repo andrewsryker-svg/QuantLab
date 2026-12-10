@@ -31,6 +31,7 @@ Metrics are descriptive:
 - Lag-one autocorrelation of returns, absolute returns, and squared returns.
 - Summary moments and the pairwise correlation matrix for `Mkt-RF`, `SMB`, and `HML`.
 - Rolling 21-observation sample volatility for `Mkt-RF`, annualized with `sqrt(252)`; report 10%, 50%, 90%, and 99% quantiles of that volatility series.
+- Calendar-decade groups with observation counts, date bounds, annualized volatility, excess kurtosis, tail quantiles, worst-5% mean, and absolute-return lag-one autocorrelation.
 
 No stationarity claim, formal significance test, causal claim, strategy, or forecast is made. Autocorrelation of absolute or squared returns is a diagnostic for volatility clustering, not a standalone inferential test.
 
@@ -59,6 +60,20 @@ No stationarity claim, formal significance test, causal claim, strategy, or fore
 These snapshot numbers are produced by `python-research/analyze_market_returns.py` and should be regenerated from the local archive and manifest. A higher lag-one ACF for magnitudes than for raw returns is consistent with volatility clustering in this sample. Large excess kurtosis indicates a distribution with substantially heavier tails than a Gaussian with the same variance. These descriptive comparisons alone do not establish statistical significance or predict future returns.
 
 The factor correlation matrix is descriptive and computed on the entire available sample. Rolling volatility uses overlapping windows, so its quantiles are not independent observations. High rolling-volatility quantiles show time variation in realized volatility; they are not estimates of a future volatility forecast.
+
+## Decade comparison
+
+Selected decade summaries from the current snapshot:
+
+| Period | Observations | Annualized volatility | Excess kurtosis | ACF lag 1, absolute returns |
+|---|---:|---:|---:|---:|
+| 1930–1939 | 2,988 | 27.74% | 6.26 | 0.189 |
+| 1970–1979 | 2,526 | 13.29% | 2.52 | 0.220 |
+| 2000–2009 | 2,515 | 22.30% | 6.83 | 0.230 |
+| 2010–2019 | 2,516 | 15.21% | 4.37 | 0.204 |
+| 2020–2026-10-30 | 1,717 | 20.67% | 12.88 | 0.352 |
+
+These statistics show why whole-history averages can hide major changes in market behavior. The current decade is incomplete; calendar bins have unequal lengths; and the ACFs and moments have sampling uncertainty. This is an exploratory comparison, not a formal structural-break or regime-switching test.
 
 ## Reproduce
 

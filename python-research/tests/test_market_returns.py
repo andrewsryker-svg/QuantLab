@@ -44,6 +44,9 @@ class MarketReturnReaderTests(unittest.TestCase):
         )
         self.assertIn("factor_correlations", report)
         self.assertEqual(report["rolling_market_volatility"]["window_trading_days"], 3)
+        self.assertEqual(report["decade_summaries"]["2020"]["observations"], 3)
+        self.assertEqual(report["decade_summaries"]["2020"]["start_date"], "2024-01-02")
+        self.assertEqual(report["decade_summaries"]["2020"]["end_date"], "2024-01-04")
 
     def test_rejects_missing_value_sentinel(self) -> None:
         path = self.make_archive(

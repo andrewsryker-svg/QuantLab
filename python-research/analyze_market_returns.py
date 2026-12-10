@@ -181,6 +181,10 @@ def analyze(observations: List[Observation]) -> dict:
     rolling_window = min(21, len(returns))
     rolling_volatility = rolling_sample_volatility(returns, rolling_window)
     ordered_rolling_volatility = sorted(rolling_volatility)
+    decades = {}
+    for observation in observations:
+        decade = (observation.day.year // 10) * 10
+        decades.setdefault(decade, []).append(observation.market_excess)
 
     return {
         "observations": count,
@@ -214,6 +218,35 @@ def analyze(observations: List[Observation]) -> dict:
                 ) * math.sqrt(252.0) * 100.0
                 for p in (0.1, 0.5, 0.9, 0.99)
             },
+        },
+        "decade_summaries": {
+            str(decade): {
+                "observations": len(values),
+                "start_date": next(
+                    row.day.isoformat() for row in observations
+                    if (row.day.year // 10) * 10 == decade
+                ),
+                "end_date": next(
+                    row.day.isoformat() for row in reversed(observations)
+                    if (row.day.year // 10) * 10 == decade
+                ),
+                "mean_daily_percent": statistics.mean(values) * 100.0,
+                "volatility_annualized_percent":
+                    statistics.stdev(values) * math.sqrt(252.0) * 100.0,
+                "excess_kurtosis_moment": excess_kurtosis(values),
+                "quantiles_daily_percent": {
+                    f"{int(p * 100)}%": quantile(sorted(values), p) * 100.0
+                    for p in (0.01, 0.05, 0.5, 0.95, 0.99)
+                },
+                "worst_5_percent_mean_daily_percent": statistics.mean(
+                    [x for x in values if x <= quantile(sorted(values), 0.05)]
+                ) * 100.0,
+                "acf_lag1_absolute_returns": autocorrelation(
+                    [abs(x) for x in values], 1
+                ) if len(values) > 1 else None,
+            }
+            for decade, values in sorted(decades.items())
+            if len(values) > 1
         },
         "method": {
             "factor": "Mkt-RF (market excess return)",
