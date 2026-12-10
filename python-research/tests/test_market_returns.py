@@ -14,6 +14,7 @@ from analyze_market_returns import (
     ljung_box,
     historical_var_expected_shortfall,
     rolling_var_backtest,
+    chronological_var_holdout,
     moving_block_bootstrap_volatility_interval,
     parse_archive,
 )
@@ -125,6 +126,57 @@ class MarketReturnReaderTests(unittest.TestCase):
     def test_rolling_var_backtest_rejects_invalid_window(self) -> None:
         with self.assertRaisesRegex(ValueError, "window"):
             rolling_var_backtest([0.1, -0.1], window=2, confidence_level=0.95)
+
+    def test_chronological_holdout_does_not_leak_current_day(self) -> None:
+        training = [0.01 * i for i in range(20)]
+        returns = training + [0.015, -0.20, 0.025, -0.10]
+        first = chronological_var_holdout(
+            returns, training_fraction=0.80, confidence_level=0.75
+        )
+        altered = list(returns)
+        altered[16] = -100.0  # Alter a training observation, which should matter.
+        second = chronological_var_holdout(
+            altered, training_fraction=0.80, confidence_level=0.75
+        )
+        self.assertNotEqual(
+            first["benchmarks"]["fixed_training_historical"]["var_loss_percent"],
+            second["benchmarks"]["fixed_training_historical"]["var_loss_percent"],
+        )
+
+        changed_holdout = list(returns)
+        changed_holdout[-1] = -999.0
+        third = chronological_var_holdout(
+            changed_holdout, training_fraction=0.80, confidence_level=0.75
+        )
+        self.assertEqual(
+            first["benchmarks"]["expanding_historical"]["first_holdout_var_loss_percent"],
+            third["benchmarks"]["expanding_historical"]["first_holdout_var_loss_percent"],
+        )
+        self.assertEqual(
+            first["benchmarks"]["ewma_gaussian"]["first_holdout_var_loss_percent"],
+            third["benchmarks"]["ewma_gaussian"]["first_holdout_var_loss_percent"],
+        )
+        self.assertEqual(
+            first["benchmarks"]["ewma_gaussian"]["decay_factor"], 0.94
+        )
+
+    def test_holdout_rejects_bad_split(self) -> None:
+        with self.assertRaisesRegex(ValueError, "training_fraction"):
+            chronological_var_holdout([0.1, -0.1], training_fraction=1.0, confidence_level=0.95)
+
+    def test_holdout_rejects_bad_ewma_decay(self) -> None:
+        with self.assertRaisesRegex(ValueError, "ewma_decay"):
+            chronological_var_holdout(
+                [0.01, -0.02, 0.03, -0.01], training_fraction=0.5,
+                confidence_level=0.95, ewma_decay=1.0,
+            )
+
+    def test_holdout_rejects_confidence_rounding_to_boundary(self) -> None:
+        with self.assertRaisesRegex(ValueError, "confidence_level"):
+            chronological_var_holdout(
+                [0.01, -0.02, 0.03, -0.01], training_fraction=0.5,
+                confidence_level=5e-324,
+            )
 
     def test_rejects_missing_value_sentinel(self) -> None:
         path = self.make_archive(

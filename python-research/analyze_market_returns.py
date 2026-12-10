@@ -8,6 +8,7 @@ historical study, not a forecasting or trading strategy.
 from __future__ import annotations
 
 import argparse
+from bisect import insort
 import csv
 import json
 import math
@@ -351,6 +352,106 @@ def rolling_var_backtest(
     }
 
 
+def chronological_var_holdout(
+    returns: List[float], *, training_fraction: float, confidence_level: float,
+    ewma_decay: float = 0.94,
+) -> dict:
+    """Compare fixed, expanding, and EWMA-Gaussian VaR on a chronological holdout."""
+    if not 0.5 <= training_fraction < 1.0:
+        raise ValueError("training_fraction must be in [0.5, 1)")
+    if not 0.0 < confidence_level < 1.0:
+        raise ValueError("confidence_level must be strictly between 0 and 1")
+    if not 0.0 < ewma_decay < 1.0:
+        raise ValueError("ewma_decay must be strictly between 0 and 1")
+    if len(returns) < 3 or not all(math.isfinite(value) for value in returns):
+        raise ValueError("returns must contain at least three finite values")
+    split = int(len(returns) * training_fraction)
+    if split < 2 or split >= len(returns):
+        raise ValueError("chronological split must leave training and holdout data")
+    training = returns[:split]
+    holdout = returns[split:]
+    tail_probability = 1.0 - confidence_level
+    if not 0.0 < tail_probability < 1.0:
+        raise ValueError("confidence_level is too close to a numerical boundary")
+    fixed_sorted = sorted(training)
+    fixed_cutoff = quantile(fixed_sorted, tail_probability)
+    expanding_sorted = list(fixed_sorted)
+    ewma_variance = math.fsum(value * value for value in training) / len(training)
+    gaussian_tail_z = NormalDist().inv_cdf(tail_probability)
+    expanding_exceptions = []
+    fixed_exceptions = []
+    ewma_exceptions = []
+    ewma_first_var_loss = -gaussian_tail_z * math.sqrt(ewma_variance) * 100.0
+    for realized in holdout:
+        # Forecast first. Only after the forecast is scored do we admit today's
+        # return into the expanding sample and EWMA variance state.
+        expanding_cutoff = quantile(expanding_sorted, tail_probability)
+        expanding_exceptions.append(realized < expanding_cutoff)
+        fixed_exceptions.append(realized < fixed_cutoff)
+        ewma_cutoff = gaussian_tail_z * math.sqrt(ewma_variance)
+        ewma_exceptions.append(realized < ewma_cutoff)
+        insort(expanding_sorted, realized)
+        ewma_variance = (
+            ewma_decay * ewma_variance
+            + (1.0 - ewma_decay) * realized * realized
+        )
+
+    def summarize(flags: List[bool]) -> dict:
+        count = sum(flags)
+        total = len(flags)
+        return {
+            "exception_count": count,
+            "exception_rate_percent": 100.0 * count / total,
+            "expected_count_at_nominal_rate": total * tail_probability,
+            "longest_consecutive_exception_run": max_run(flags),
+        }
+
+    expanding_first_cutoff = quantile(fixed_sorted, tail_probability)
+
+    return {
+        "training_observations": len(training),
+        "training_start_index": 0,
+        "holdout_observations": len(holdout),
+        "holdout_start_index": split,
+        "confidence_level_percent": confidence_level * 100.0,
+        "nominal_exception_rate_percent": tail_probability * 100.0,
+        "benchmarks": {
+            "expanding_historical": {
+                **summarize(expanding_exceptions),
+                "first_holdout_var_loss_percent": -expanding_first_cutoff * 100.0,
+            },
+            "fixed_training_historical": {
+                **summarize(fixed_exceptions),
+                "var_loss_percent": -fixed_cutoff * 100.0,
+            },
+            "ewma_gaussian": {
+                **summarize(ewma_exceptions),
+                "first_holdout_var_loss_percent": ewma_first_var_loss,
+                "decay_factor": ewma_decay,
+                "initial_variance_method": "training-sample mean squared return, assuming zero conditional mean",
+                "distribution_assumption": "Gaussian conditional return distribution with zero conditional mean",
+            },
+        },
+        "method": (
+            "Chronological split; no holdout observation is used before its prediction. "
+            "Expanding benchmark updates with prior holdout returns; fixed benchmark uses training only. "
+            "EWMA updates variance after each scored return using lambda*v + (1-lambda)*r^2."
+        ),
+        "caveat": (
+            "One historical holdout, dependent returns, zero-mean Gaussian EWMA assumptions, and model "
+            "selection limit inference; this is not evidence of investment profitability."
+        ),
+    }
+
+
+def max_run(flags: List[bool]) -> int:
+    longest = current = 0
+    for flag in flags:
+        current = current + 1 if flag else 0
+        longest = max(longest, current)
+    return longest
+
+
 def moving_block_bootstrap_volatility_interval(
     values: List[float], *, block_length: int, replications: int, seed: int
 ) -> dict:
@@ -532,6 +633,9 @@ def analyze(observations: List[Observation]) -> dict:
         },
         "historical_var_backtest_95_percent": rolling_var_backtest(
             returns, window=backtest_window, confidence_level=0.95
+        ),
+        "historical_var_holdout_95_percent": chronological_var_holdout(
+            returns, training_fraction=0.70, confidence_level=0.95, ewma_decay=0.94
         ),
         "market_volatility_block_bootstrap":
             moving_block_bootstrap_volatility_interval(

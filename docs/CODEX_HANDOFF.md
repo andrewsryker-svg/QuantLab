@@ -47,6 +47,12 @@ ctest --test-dir build --output-on-failure
 
 A direct `clang++ -std=c++20` fallback is documented in the root README. Keep generated build products in `build/` or `/tmp`; do not commit binaries.
 
+## Python research status
+
+`python-research/analyze_market_returns.py` parses the daily Fama/French factor archive using only the Python standard library. Its descriptive study includes distribution summaries, historical VaR/ES, rolling historical risk, a prior-only rolling VaR backtest, dependence diagnostics, decade summaries, and a circular moving-block bootstrap volatility interval. `python-research/tests/test_market_returns.py` has 15 tests covering archive validation, statistical helpers, bootstrap reproducibility, VaR logic, and chronological holdout leakage checks.
+
+The 70/30 chronological VaR holdout compares three 95% one-day VaR rules: fixed empirical training quantile, expanding empirical quantile, and Gaussian EWMA. EWMA assumes zero conditional mean, initializes variance with training mean squared return, uses fixed lambda 0.94, and updates only after scoring a return: `v[t+1] = lambda*v[t] + (1-lambda)*r[t]^2`. With the local 1926-07-01 to 2026-10-30 archive (26,360 observations), the holdout has 18,452 training and 7,908 evaluation observations. Exception rates were 8.37% fixed historical, 7.32% expanding historical, and 5.82% EWMA against a nominal 5%. This single split is descriptive and does not establish model superiority or investment profitability.
+
 ## Next milestone
 
-Expand the Python research layer with distribution summaries and plots, then consider a dashboard after the numerical interfaces are stable. Keep independent checks focused on analytical properties, not equality of pseudorandom samples.
+Extend the VaR comparison to multiple rolling-origin evaluation windows and quantify uncertainty in exception rates while accounting for temporal dependence. Keep model choices fixed before each evaluation segment, and report coverage alongside exception clustering. Build further visualizations only when they help inspect research results; keep the numerical interfaces stable before considering a dashboard. Independent checks should focus on analytical and forecast-evaluation properties, not equality of pseudorandom samples.

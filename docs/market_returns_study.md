@@ -31,6 +31,7 @@ Metrics are descriptive:
 - Historical 95% and 99% one-day VaR and Expected Shortfall (ES), reported as positive losses. VaR uses the linear-interpolated return quantile; ES averages observed returns at or below that cutoff.
 - Rolling 252-observation historical VaR and ES, summarized by their 10%, 50%, 90%, and 99% quantiles.
 - A prior-only rolling historical VaR backtest: each observation is tested against the lower-tail cutoff estimated from the previous 252 observations, with exception counts and consecutive-run diagnostics.
+- A chronological 70/30 holdout comparing fixed training-sample historical VaR, expanding historical VaR, and a zero-mean Gaussian EWMA VaR forecast. EWMA variance starts at the training sample mean of squared returns, then updates after each scored day as `v[t+1] = 0.94*v[t] + 0.06*r[t]^2`; its VaR loss is the Gaussian lower-tail quantile times the forecast standard deviation.
 - A Kupiec unconditional-coverage likelihood-ratio diagnostic for the exception rate, with its independent-exception assumption stated explicitly.
 - Lag-one autocorrelation of returns, absolute returns, and squared returns.
 - Ljung–Box portmanteau statistic through lag 10 on squared returns, with an asymptotic chi-square reference tail probability.
@@ -48,6 +49,8 @@ The Ljung–Box test evaluates a joint zero-autocorrelation null through the sel
 Historical VaR and ES use empirical market excess returns. A 95% VaR loss of 1.58% means the interpolated 5th-percentile daily excess return is -1.58%. ES averages observations at or below the cutoff; with discrete empirical samples, the realized tail count may differ slightly from exactly 5% or 1%. Rolling windows overlap and are retrospective estimates, not forward-looking forecasts. A market-excess-return loss is not the same as a total-return portfolio loss.
 
 The rolling VaR evaluation uses only the previous 252 observations to set each next-day threshold, avoiding look-ahead within each forecast. It remains an in-sample historical evaluation over a single long dataset; thresholds and evaluation observations form strongly overlapping windows. The Kupiec test compares the observed exception rate with the nominal rate under an independent Bernoulli exception assumption. Since rolling forecasts and returns can be dependent, its asymptotic p-value is only a rough diagnostic here, not calibrated evidence. This is useful for research iteration and software verification, but not independent out-of-sample validation.
+
+The chronological holdout reserves the last 30% of observations for scoring after setting model rules on the earlier 70%. On each day, every model forecasts before the realized return is added to its state. The fixed historical benchmark always uses the training sample; the expanding historical benchmark adds prior holdout returns; EWMA uses only the preceding EWMA state and updates variance after scoring the day. EWMA uses a fixed decay factor of 0.94 and a Gaussian conditional distribution with zero conditional mean. The decay factor is a conventional benchmark setting, not optimized on this holdout. Exception rates are descriptive; no independence-based significance test is reported because financial returns and exception sequences can be dependent.
 
 ## Snapshot results
 
@@ -82,6 +85,18 @@ The rolling VaR evaluation uses only the previous 252 observations to set each n
 | Expected exceptions at nominal 5% | 1,305.4 |
 | Longest consecutive exception run | 5 |
 | Kupiec unconditional-coverage LR statistic | 15.43 |
+
+### Chronological VaR holdout (70% training / 30% holdout)
+
+The split contains 18,452 training observations and 7,908 holdout observations. All three VaR rules target 5% exceptions (95% VaR). Historical benchmarks use the empirical 5th percentile; EWMA uses its one-step conditional standard deviation with the standard-normal 5th-percentile multiplier.
+
+| Benchmark | First forecast VaR loss | Holdout exceptions | Exception rate | Longest exception run |
+|---|---:|---:|---:|---:|
+| Expanding historical | 1.44% | 579 / 7,908 | 7.32% | 4 |
+| Fixed training historical | 1.44% | 662 / 7,908 | 8.37% | 4 |
+| EWMA Gaussian (`lambda=0.94`) | 1.68% | 460 / 7,908 | 5.82% | 3 |
+
+EWMA had the exception rate nearest the nominal 5% rate in this particular holdout. This is a useful benchmark result, not proof of superior forecasting: only one chronological split is used, the return process is dependent and heavy-tailed, and EWMA's conditional Gaussian and zero-mean assumptions are simplifications. No parameter was selected using the holdout and no investment profitability is measured. Stronger evaluation should add multiple rolling-origin splits and dependence-aware uncertainty before treating small differences as meaningful.
 
 These snapshot numbers are produced by `python-research/analyze_market_returns.py` and should be regenerated from the local archive and manifest. A higher lag-one ACF for magnitudes than for raw returns is consistent with volatility clustering in this sample. Large excess kurtosis indicates a distribution with substantially heavier tails than a Gaussian with the same variance. These descriptive comparisons alone do not establish statistical significance or predict future returns.
 
