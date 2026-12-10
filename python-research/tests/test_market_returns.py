@@ -8,7 +8,11 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from analyze_market_returns import analyze, parse_archive
+from analyze_market_returns import (
+    analyze,
+    moving_block_bootstrap_volatility_interval,
+    parse_archive,
+)
 
 
 class MarketReturnReaderTests(unittest.TestCase):
@@ -47,6 +51,32 @@ class MarketReturnReaderTests(unittest.TestCase):
         self.assertEqual(report["decade_summaries"]["2020"]["observations"], 3)
         self.assertEqual(report["decade_summaries"]["2020"]["start_date"], "2024-01-02")
         self.assertEqual(report["decade_summaries"]["2020"]["end_date"], "2024-01-04")
+        self.assertEqual(
+            report["market_volatility_block_bootstrap"]["replications"], 500
+        )
+
+    def test_block_bootstrap_is_reproducible_and_bounded(self) -> None:
+        values = [0.01, -0.02, 0.005, 0.03, -0.01, 0.002] * 10
+        first = moving_block_bootstrap_volatility_interval(
+            values, block_length=4, replications=100, seed=17
+        )
+        second = moving_block_bootstrap_volatility_interval(
+            values, block_length=4, replications=100, seed=17
+        )
+        self.assertEqual(first, second)
+        lower, upper = first["annualized_volatility_percent_interval"]
+        self.assertGreater(lower, 0.0)
+        self.assertGreaterEqual(upper, lower)
+
+    def test_block_bootstrap_rejects_bad_parameters(self) -> None:
+        with self.assertRaisesRegex(ValueError, "block_length"):
+            moving_block_bootstrap_volatility_interval(
+                [0.1, 0.2], block_length=1, replications=10, seed=1
+            )
+        with self.assertRaisesRegex(ValueError, "replications"):
+            moving_block_bootstrap_volatility_interval(
+                [0.1, 0.2], block_length=2, replications=1, seed=1
+            )
 
     def test_rejects_missing_value_sentinel(self) -> None:
         path = self.make_archive(

@@ -11,6 +11,7 @@ import argparse
 import csv
 import json
 import math
+import random
 import statistics
 import zipfile
 from dataclasses import dataclass
@@ -169,6 +170,69 @@ def summarize_factor(values: List[float]) -> dict:
     }
 
 
+def moving_block_bootstrap_volatility_interval(
+    values: List[float], *, block_length: int, replications: int, seed: int
+) -> dict:
+    """Percentile interval for annualized volatility using circular blocks.
+
+    Circular moving blocks retain local dependence within each block. The
+    resulting interval is conditional on this sample and the chosen block
+    length; it is not a forecast interval or a formal regime-change test.
+    """
+    if block_length < 2 or block_length > len(values):
+        raise ValueError("block_length must be between 2 and sample length")
+    if replications < 2:
+        raise ValueError("replications must be at least 2")
+
+    rng = random.Random(seed)
+    sample_size = len(values)
+    block_count = int(math.ceil(sample_size / float(block_length)))
+    doubled = values + values[:block_length - 1]
+    prefix_sum = [0.0]
+    prefix_square_sum = [0.0]
+    for value in doubled:
+        prefix_sum.append(prefix_sum[-1] + value)
+        prefix_square_sum.append(prefix_square_sum[-1] + value * value)
+
+    estimates = []
+    for _ in range(replications):
+        total = 0.0
+        total_squares = 0.0
+        remaining = sample_size
+        for _ in range(block_count):
+            start = rng.randrange(sample_size)
+            take = min(block_length, remaining)
+            total += prefix_sum[start + take] - prefix_sum[start]
+            total_squares += (
+                prefix_square_sum[start + take] - prefix_square_sum[start]
+            )
+            remaining -= take
+            if remaining == 0:
+                break
+        sample_mean = total / sample_size
+        sample_variance = max(
+            0.0,
+            (total_squares - sample_size * sample_mean * sample_mean)
+            / (sample_size - 1),
+        )
+        estimates.append(math.sqrt(sample_variance) * math.sqrt(252.0) * 100.0)
+
+    estimates.sort()
+    return {
+        "block_length_trading_days": block_length,
+        "replications": replications,
+        "seed": seed,
+        "confidence_level_percentile": 95,
+        "annualized_volatility_percent_interval": [
+            quantile(estimates, 0.025), quantile(estimates, 0.975)
+        ],
+        "interpretation": (
+            "Conditional descriptive interval from a circular moving-block bootstrap; "
+            "sensitive to block length and sample representativeness."
+        ),
+    }
+
+
 def analyze(observations: List[Observation]) -> dict:
     returns = [row.market_excess for row in observations]
     smb = [row.smb for row in observations]
@@ -185,6 +249,37 @@ def analyze(observations: List[Observation]) -> dict:
     for observation in observations:
         decade = (observation.day.year // 10) * 10
         decades.setdefault(decade, []).append(observation.market_excess)
+    decade_summaries = {}
+    for decade, values in sorted(decades.items()):
+        if len(values) < 2:
+            continue
+        ordered_values = sorted(values)
+        tail_cutoff = quantile(ordered_values, 0.05)
+        decade_summaries[str(decade)] = {
+            "observations": len(values),
+            "start_date": next(
+                row.day.isoformat() for row in observations
+                if (row.day.year // 10) * 10 == decade
+            ),
+            "end_date": next(
+                row.day.isoformat() for row in reversed(observations)
+                if (row.day.year // 10) * 10 == decade
+            ),
+            "mean_daily_percent": statistics.mean(values) * 100.0,
+            "volatility_annualized_percent":
+                statistics.stdev(values) * math.sqrt(252.0) * 100.0,
+            "excess_kurtosis_moment": excess_kurtosis(values),
+            "quantiles_daily_percent": {
+                f"{int(p * 100)}%": quantile(ordered_values, p) * 100.0
+                for p in (0.01, 0.05, 0.5, 0.95, 0.99)
+            },
+            "worst_5_percent_mean_daily_percent": statistics.mean(
+                [x for x in values if x <= tail_cutoff]
+            ) * 100.0,
+            "acf_lag1_absolute_returns": autocorrelation(
+                [abs(x) for x in values], 1
+            ),
+        }
 
     return {
         "observations": count,
@@ -219,35 +314,12 @@ def analyze(observations: List[Observation]) -> dict:
                 for p in (0.1, 0.5, 0.9, 0.99)
             },
         },
-        "decade_summaries": {
-            str(decade): {
-                "observations": len(values),
-                "start_date": next(
-                    row.day.isoformat() for row in observations
-                    if (row.day.year // 10) * 10 == decade
-                ),
-                "end_date": next(
-                    row.day.isoformat() for row in reversed(observations)
-                    if (row.day.year // 10) * 10 == decade
-                ),
-                "mean_daily_percent": statistics.mean(values) * 100.0,
-                "volatility_annualized_percent":
-                    statistics.stdev(values) * math.sqrt(252.0) * 100.0,
-                "excess_kurtosis_moment": excess_kurtosis(values),
-                "quantiles_daily_percent": {
-                    f"{int(p * 100)}%": quantile(sorted(values), p) * 100.0
-                    for p in (0.01, 0.05, 0.5, 0.95, 0.99)
-                },
-                "worst_5_percent_mean_daily_percent": statistics.mean(
-                    [x for x in values if x <= quantile(sorted(values), 0.05)]
-                ) * 100.0,
-                "acf_lag1_absolute_returns": autocorrelation(
-                    [abs(x) for x in values], 1
-                ) if len(values) > 1 else None,
-            }
-            for decade, values in sorted(decades.items())
-            if len(values) > 1
-        },
+        "market_volatility_block_bootstrap":
+            moving_block_bootstrap_volatility_interval(
+                returns, block_length=min(20, len(returns)),
+                replications=500, seed=20261209
+            ),
+        "decade_summaries": decade_summaries,
         "method": {
             "factor": "Mkt-RF (market excess return)",
             "source_units": "percent per day",
@@ -255,6 +327,10 @@ def analyze(observations: List[Observation]) -> dict:
             "annualization": "252 trading days; descriptive convention",
             "quantiles": "linear interpolation between order statistics",
             "volatility_clustering_proxies": "lag-1 ACF of absolute and squared returns",
+            "volatility_uncertainty": (
+                "95% percentile interval from 500 circular moving-block bootstrap "
+                "replications with 20-trading-day blocks and fixed seed 20261209"
+            ),
             "caveat": "No formal hypothesis test or forecast is performed.",
         },
     }

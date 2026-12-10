@@ -32,8 +32,11 @@ Metrics are descriptive:
 - Summary moments and the pairwise correlation matrix for `Mkt-RF`, `SMB`, and `HML`.
 - Rolling 21-observation sample volatility for `Mkt-RF`, annualized with `sqrt(252)`; report 10%, 50%, 90%, and 99% quantiles of that volatility series.
 - Calendar-decade groups with observation counts, date bounds, annualized volatility, excess kurtosis, tail quantiles, worst-5% mean, and absolute-return lag-one autocorrelation.
+- A 95% percentile interval for full-sample annualized volatility using 500 circular moving-block bootstrap replications, 20-trading-day blocks, and seed `20261209`.
 
 No stationarity claim, formal significance test, causal claim, strategy, or forecast is made. Autocorrelation of absolute or squared returns is a diagnostic for volatility clustering, not a standalone inferential test.
+
+The block bootstrap resamples circular contiguous blocks to retain some local serial dependence. Its interval is conditional on the observed sample, assumes that sample is representative of the process being summarized, and is sensitive to block length. It cannot account for unobserved future regimes and is not a formal structural-break test.
 
 ## Snapshot results
 
@@ -56,10 +59,13 @@ No stationarity claim, formal significance test, causal claim, strategy, or fore
 | Rolling 21-day annualized volatility, median | 11.181% |
 | Rolling 21-day annualized volatility, 90th percentile | 24.274% |
 | Rolling 21-day annualized volatility, 99th percentile | 53.361% |
+| Full-sample annualized volatility, block-bootstrap 95% interval (20-day blocks) | 16.247%–18.068% |
 
 These snapshot numbers are produced by `python-research/analyze_market_returns.py` and should be regenerated from the local archive and manifest. A higher lag-one ACF for magnitudes than for raw returns is consistent with volatility clustering in this sample. Large excess kurtosis indicates a distribution with substantially heavier tails than a Gaussian with the same variance. These descriptive comparisons alone do not establish statistical significance or predict future returns.
 
 The factor correlation matrix is descriptive and computed on the entire available sample. Rolling volatility uses overlapping windows, so its quantiles are not independent observations. High rolling-volatility quantiles show time variation in realized volatility; they are not estimates of a future volatility forecast.
+
+For block-length sensitivity, 300-replication checks produced intervals of 16.467%–17.865% with 10-day blocks, 16.227%–18.085% with 20-day blocks, and 15.937%–18.226% with 40-day blocks. These checks use the same seed and resampling algorithm; differences reflect block choices and Monte Carlo resampling variation.
 
 ## Decade comparison
 
