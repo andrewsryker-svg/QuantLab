@@ -117,6 +117,15 @@ To write a machine-readable report locally without printing it to the terminal:
 python3 python-research/analyze_market_returns.py --output work/market_returns_report.json
 ```
 
+The VaR implementation cross-check and second-dataset study can be reproduced with:
+
+```bash
+python3 python-research/fetch_french_25_portfolios.py
+python3 python-research/compare_var_research.py
+```
+
+See [the validation study](docs/var_validation_study.md) for provenance, results, assumptions, and limitations. Both downloaded archives remain local and are ignored by Git.
+
 ## Local research interface
 
 Build the self-contained QuantLab workspace from the bundled French daily factor archive:

@@ -1,0 +1,33 @@
+# VaR implementation and dataset comparison
+
+## Purpose
+
+Check the Python VaR implementation against a separate reference calculation, compare it on a second documented daily portfolio dataset, and measure sensitivity to the EWMA decay factor. This is a validation study of code and assumptions, not a trading strategy.
+
+## Reproduce
+
+```bash
+python3 python-research/fetch_french_25_portfolios.py
+python3 python-research/compare_var_research.py
+python3 -m unittest discover -s python-research/tests -v
+```
+
+The generated machine-readable results are in `work/var_validation_study.json`. The raw archive and its manifest remain local under ignored `data/`; the manifest records the retrieval timestamp and SHA-256.
+
+## Independent calculation check
+
+The validation script contains a deliberately simple reference implementation that re-sorts the available history for every forecast. It is separate from the production evaluator's incremental sorted-list implementation. Both implementations use linearly interpolated empirical quantiles and flag an exception only when the realized return is strictly below the threshold. On the first 1,200 market-excess observations, both produced the same 70/30 holdout exception counts: fixed historical 52, expanding historical 48, and Gaussian EWMA 30. This checks implementation agreement on one fixture; it does not prove either method is statistically appropriate.
+
+## Second dataset
+
+The second series is the daily [Fama/French 25 portfolios sorted on size and book-to-market](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/25_Portfolios_5x5_Daily_TXT.zip). The source describes the cells as value-weighted portfolio returns. The study uses the arithmetic mean of all 25 cells each day, which is a synthetic daily rebalanced equal-weight composite, not a published index and not a directly investable portfolio. Rows with missing values in any cell are omitted so the constituent set stays balanced. Data are percent per day in the archive and converted to decimal returns for evaluation. The dataset is from the same French Data Library as the factor series; it is a distinct portfolio construction, not an independent vendor.
+
+For five sequential non-overlapping rolling-origin forecast blocks, the 26,359 complete dates span 1926-07-01 to 2026-10-30. The first 13,179 observations initialize the models and 13,180 later observations are evaluated. Pooled 95% VaR exception rates were 5.28% expanding historical, 5.45% fixed historical at each origin, and 5.46% Gaussian EWMA (`lambda=0.94`) against a nominal 5%. The worst block rates were 9.33%, 10.13%, and 6.30%, respectively. The wide block variation shows that pooled coverage hides time variation.
+
+## Decay sensitivity
+
+On the market-excess series with the same five-fold protocol, pooled EWMA exception rates were 5.78% (`lambda=0.90`), 5.49% (0.94), 5.14% (0.97), and 4.58% (0.99). Worst-block rates were 6.83%, 6.22%, 5.77%, and 5.39%. Larger lambda values retain past variance longer and adapt more slowly to recent shocks. These comparisons are descriptive; choosing lambda after seeing the same sample would introduce model-selection bias. No parameter is declared optimal.
+
+## Limitations
+
+The two datasets share a provider, and the second series is a constructed portfolio composite. Neither is a broad independent replication across data vendors. The EWMA assumes a zero conditional mean and Gaussian conditional returns. Five blocks do not provide enough independent units for strong inference; exceptions are serially dependent, no dependence-robust uncertainty interval is estimated, and the study says nothing about transaction costs or profitability. Raw data are excluded from Git; users should review current source terms before any redistribution.

@@ -95,6 +95,39 @@ def parse_archive(path: Path) -> Tuple[List[Observation], str]:
     return observations, members[0]
 
 
+def parse_daily_portfolio_archive(path: Path) -> Tuple[List[Tuple[date, List[float]]], str]:
+    """Parse and validate the 25 value-weighted daily portfolio returns."""
+    with zipfile.ZipFile(path) as archive:
+        members = [name for name in archive.namelist() if name.endswith(".txt")]
+        if len(members) != 1:
+            raise ValueError(f"Expected one text file in archive; found {len(members)}")
+        lines = archive.read(members[0]).decode("utf-8-sig").splitlines()
+    observations = []
+    previous_day = None
+    for line in lines:
+        fields = line.split()
+        if len(fields) != 26 or not (len(fields[0]) == 8 and fields[0].isdigit()):
+            if observations:
+                break
+            continue
+        try:
+            day = date(int(fields[0][:4]), int(fields[0][4:6]), int(fields[0][6:8]))
+            values = [float(x) for x in fields[1:]]
+        except ValueError as error:
+            raise ValueError(f"Invalid portfolio row: {line!r}") from error
+        if not all(math.isfinite(x) for x in values):
+            raise ValueError(f"Non-finite portfolio value on {day}")
+        if any(x <= -99.0 for x in values):
+            continue  # Keep a complete balanced panel for the equal-weight composite.
+        if previous_day and day <= previous_day:
+            raise ValueError(f"Portfolio dates not strictly increasing on {day}")
+        observations.append((day, [x / 100.0 for x in values]))
+        previous_day = day
+    if len(observations) < 12:
+        raise ValueError("Portfolio archive has too few daily observations")
+    return observations, members[0]
+
+
 def quantile(sorted_values: List[float], probability: float) -> float:
     """Linear interpolation between adjacent order statistics."""
     position = probability * (len(sorted_values) - 1)
