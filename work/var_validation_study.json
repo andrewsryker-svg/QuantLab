@@ -1,0 +1,288 @@
+{
+  "independent_reference_check": {
+    "series": "French Mkt-RF first 1,200 observations",
+    "training_fraction": 0.7,
+    "confidence_level": 0.95,
+    "production_exception_counts": {
+      "fixed": 52,
+      "expanding": 48,
+      "ewma": 30
+    },
+    "reference_exception_counts": {
+      "fixed": 52,
+      "expanding": 48,
+      "ewma": 30
+    },
+    "passed": true,
+    "quantile_rule": "linear interpolation between order statistics; strict return < threshold"
+  },
+  "second_dataset": {
+    "name": "25 value-weighted size/book-to-market portfolios, equal-weighted daily composite",
+    "source": "Kenneth R. French Data Library; this is a distinct dataset from the same provider",
+    "returns_are_percentages": false,
+    "method_note": "Arithmetic mean of 25 daily portfolio returns; implies daily rebalancing and is not a published index.",
+    "evaluation": {
+      "observations": 26359,
+      "start_index_training": 13179,
+      "evaluation_observations": 13180,
+      "pooled_exception_rates_percent": {
+        "expanding_historical": 5.28072837632777,
+        "fixed_training_historical": 5.447647951441578,
+        "ewma_gaussian": 5.455235204855843
+      },
+      "worst_fold_exception_rates_percent": {
+        "expanding_historical": 9.332321699544766,
+        "fixed_training_historical": 10.12898330804249,
+        "ewma_gaussian": 6.29742033383915
+      },
+      "exception_rate_block_bootstrap_95_percent_intervals": {
+        "expanding_historical": {
+          "level_percent": 95,
+          "block_length_observations": 20,
+          "replications": 1000,
+          "seed": 20261209,
+          "interval_percent": [
+            4.696509863429439,
+            5.9260242792109254
+          ],
+          "method": "circular moving-block percentile bootstrap of exception indicators",
+          "caveat": "Conditional on this forecast sequence and block length; not a calibrated test of nominal coverage."
+        },
+        "fixed_training_historical": {
+          "level_percent": 95,
+          "block_length_observations": 20,
+          "replications": 1000,
+          "seed": 20261209,
+          "interval_percent": [
+            4.825493171471927,
+            6.092754172989377
+          ],
+          "method": "circular moving-block percentile bootstrap of exception indicators",
+          "caveat": "Conditional on this forecast sequence and block length; not a calibrated test of nominal coverage."
+        },
+        "ewma_gaussian": {
+          "level_percent": 95,
+          "block_length_observations": 20,
+          "replications": 1000,
+          "seed": 20261209,
+          "interval_percent": [
+            5.022572078907436,
+            5.910660091047041
+          ],
+          "method": "circular moving-block percentile bootstrap of exception indicators",
+          "caveat": "Conditional on this forecast sequence and block length; not a calibrated test of nominal coverage."
+        }
+      },
+      "christoffersen_independence": {
+        "expanding_historical": {
+          "transition_counts": {
+            "n00": 11889,
+            "n01": 594,
+            "n10": 594,
+            "n11": 102
+          },
+          "likelihood_ratio_statistic": 91.4482810924419,
+          "degrees_of_freedom": 1,
+          "p_value_chi_square_approx": 1.145472352026263e-21,
+          "null_hypothesis": "exception probability does not depend on the previous day's exception",
+          "caveat": "Asymptotic first-order Markov diagnostic; sparse exception transitions can make calibration poor."
+        },
+        "fixed_training_historical": {
+          "transition_counts": {
+            "n00": 11851,
+            "n01": 610,
+            "n10": 610,
+            "n11": 108
+          },
+          "likelihood_ratio_statistic": 96.47640112063345,
+          "degrees_of_freedom": 1,
+          "p_value_chi_square_approx": 9.031392583062151e-23,
+          "null_hypothesis": "exception probability does not depend on the previous day's exception",
+          "caveat": "Asymptotic first-order Markov diagnostic; sparse exception transitions can make calibration poor."
+        },
+        "ewma_gaussian": {
+          "transition_counts": {
+            "n00": 11823,
+            "n01": 638,
+            "n10": 637,
+            "n11": 81
+          },
+          "likelihood_ratio_statistic": 39.44428613758646,
+          "degrees_of_freedom": 1,
+          "p_value_chi_square_approx": 3.375540016403581e-10,
+          "null_hypothesis": "exception probability does not depend on the previous day's exception",
+          "caveat": "Asymptotic first-order Markov diagnostic; sparse exception transitions can make calibration poor."
+        }
+      },
+      "fold_rates": [
+        {
+          "expanding_historical": 1.896813353566009,
+          "fixed_training_historical": 1.8209408194233687,
+          "ewma_gaussian": 4.931714719271624
+        },
+        {
+          "expanding_historical": 2.12443095599393,
+          "fixed_training_historical": 2.01062215477997,
+          "ewma_gaussian": 5.007587253414264
+        },
+        {
+          "expanding_historical": 5.918057663125948,
+          "fixed_training_historical": 5.955993930197269,
+          "ewma_gaussian": 5.728376327769348
+        },
+        {
+          "expanding_historical": 9.332321699544766,
+          "fixed_training_historical": 10.12898330804249,
+          "ewma_gaussian": 6.29742033383915
+        },
+        {
+          "expanding_historical": 7.132018209408194,
+          "fixed_training_historical": 7.321699544764795,
+          "ewma_gaussian": 5.311077389984826
+        }
+      ]
+    }
+  },
+  "ewma_decay_sensitivity_market_excess": {
+    "0.9": {
+      "pooled_exception_rate_percent": 5.781487101669196,
+      "worst_fold_exception_rate_percent": 6.828528072837633
+    },
+    "0.94": {
+      "pooled_exception_rate_percent": 5.485584218512899,
+      "worst_fold_exception_rate_percent": 6.22154779969651
+    },
+    "0.97": {
+      "pooled_exception_rate_percent": 5.144157814871017,
+      "worst_fold_exception_rate_percent": 5.7663125948406675
+    },
+    "0.99": {
+      "pooled_exception_rate_percent": 4.5751138088012135,
+      "worst_fold_exception_rate_percent": 5.386949924127466
+    }
+  },
+  "bootstrap_block_length_sensitivity": {
+    "market_excess": {
+      "5": {
+        "expanding_historical": [
+          5.341236722306525,
+          6.305007587253414
+        ],
+        "fixed_training_historical": [
+          5.523330804248862,
+          6.50227617602428
+        ],
+        "ewma_gaussian": [
+          5.045523520485585,
+          5.895295902883156
+        ]
+      },
+      "10": {
+        "expanding_historical": [
+          5.257776934749621,
+          6.3660849772382395
+        ],
+        "fixed_training_historical": [
+          5.440060698027314,
+          6.570561456752655
+        ],
+        "ewma_gaussian": [
+          5.022572078907436,
+          5.90288315629742
+        ]
+      },
+      "20": {
+        "expanding_historical": [
+          5.174127465857359,
+          6.525227617602428
+        ],
+        "fixed_training_historical": [
+          5.356411229135053,
+          6.745257966616085
+        ],
+        "ewma_gaussian": [
+          5.022761760242792,
+          5.9332321699544766
+        ]
+      },
+      "40": {
+        "expanding_historical": [
+          5.022761760242792,
+          6.722496206373294
+        ],
+        "fixed_training_historical": [
+          5.2274279210925645,
+          6.934749620637329
+        ],
+        "ewma_gaussian": [
+          5.045333839150228,
+          5.9332321699544766
+        ]
+      }
+    },
+    "portfolio_composite": {
+      "5": {
+        "expanding_historical": [
+          4.840667678300456,
+          5.751138088012139
+        ],
+        "fixed_training_historical": [
+          4.992412746585736,
+          5.918247344461305
+        ],
+        "ewma_gaussian": [
+          5.022572078907436,
+          5.872534142640364
+        ]
+      },
+      "10": {
+        "expanding_historical": [
+          4.764795144157815,
+          5.796661608497724
+        ],
+        "fixed_training_historical": [
+          4.908952959028832,
+          5.956183611532626
+        ],
+        "ewma_gaussian": [
+          5.007587253414264,
+          5.865136570561457
+        ]
+      },
+      "20": {
+        "expanding_historical": [
+          4.696509863429439,
+          5.9260242792109254
+        ],
+        "fixed_training_historical": [
+          4.825493171471927,
+          6.092754172989377
+        ],
+        "ewma_gaussian": [
+          5.022572078907436,
+          5.910660091047041
+        ]
+      },
+      "40": {
+        "expanding_historical": [
+          4.514415781487101,
+          6.115326251896813
+        ],
+        "fixed_training_historical": [
+          4.658383915022762,
+          6.327769347496207
+        ],
+        "ewma_gaussian": [
+          5.02238239757208,
+          5.887708649468893
+        ]
+      }
+    }
+  },
+  "limitations": [
+    "The independent check compares a simple re-sorting reference to the production implementation on one fixed sample.",
+    "The second portfolio dataset shares its provider with the French factor series; it adds a distinct portfolio construction, not an independent vendor.",
+    "The equal-weighted composite is synthetic, daily rebalanced, and not directly investable.",
+    "Bootstrap intervals are exploratory and sensitive to block length; they are not calibrated coverage tests."
+  ]
+}

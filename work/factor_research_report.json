@@ -1,0 +1,131 @@
+{
+  "observations": 26360,
+  "start_date": "1926-07-01",
+  "end_date": "2026-10-30",
+  "market_excess_return": {
+    "mean_daily_percent": 0.030990136570561457,
+    "mean_annualized_percent_simple": 7.8095144157814875,
+    "volatility_daily_percent": 1.0767976297587831,
+    "volatility_annualized_percent": 17.093632444113265,
+    "skewness_moment": -0.158717689101305,
+    "excess_kurtosis_moment": 16.126567774602638,
+    "quantiles_daily_percent": {
+      "1%": -3.07,
+      "5%": -1.58,
+      "50%": 0.06,
+      "95%": 1.4904999999999926,
+      "99%": 2.9740999999999986
+    },
+    "worst_5_percent_mean_daily_percent": -2.5798347107438016,
+    "acf_lag1_returns": 0.045821612071645666,
+    "acf_lag1_absolute_returns": 0.29867213091136463,
+    "acf_lag1_squared_returns": 0.25939174976553525
+  },
+  "factor_summaries": {
+    "Mkt-RF": {
+      "mean_daily_percent": 0.030990136570561457,
+      "mean_annualized_percent_simple": 7.8095144157814875,
+      "volatility_daily_percent": 1.0767976297587831,
+      "volatility_annualized_percent": 17.093632444113265,
+      "skewness_moment": -0.158717689101305,
+      "excess_kurtosis_moment": 16.126567774602638,
+      "quantiles_daily_percent": {
+        "1%": -3.07,
+        "5%": -1.58,
+        "50%": 0.06,
+        "95%": 1.4904999999999926,
+        "99%": 2.9740999999999986
+      }
+    },
+    "SMB": {
+      "mean_daily_percent": 0.0037697268588770864,
+      "mean_annualized_percent_simple": 0.9499711684370258,
+      "volatility_daily_percent": 0.5936875697446987,
+      "volatility_annualized_percent": 9.424497996088723,
+      "skewness_moment": -0.6232064793619762,
+      "excess_kurtosis_moment": 19.935967970359076,
+      "quantiles_daily_percent": {
+        "1%": -1.6500000000000001,
+        "5%": -0.8500000000000001,
+        "50%": 0.01,
+        "95%": 0.8199999999999998,
+        "99%": 1.6
+      }
+    },
+    "HML": {
+      "mean_daily_percent": 0.015140364188163884,
+      "mean_annualized_percent_simple": 3.8153717754172987,
+      "volatility_daily_percent": 0.6276874503793491,
+      "volatility_annualized_percent": 9.96422936867972,
+      "skewness_moment": 0.6490338835383858,
+      "excess_kurtosis_moment": 14.562333344969165,
+      "quantiles_daily_percent": {
+        "1%": -1.76,
+        "5%": -0.86,
+        "50%": 0.01,
+        "95%": 0.9000000000000001,
+        "99%": 1.9299999999999997
+      }
+    }
+  },
+  "factor_correlations": {
+    "columns": [
+      "Mkt-RF",
+      "SMB",
+      "HML"
+    ],
+    "matrix": [
+      [
+        1.0,
+        -0.1325169879545938,
+        0.138784133032526
+      ],
+      [
+        -0.1325169879545938,
+        1.0,
+        -0.06664494737955069
+      ],
+      [
+        0.138784133032526,
+        -0.06664494737955069,
+        1.0
+      ]
+    ]
+  },
+  "rolling_market_volatility": {
+    "window_trading_days": 21,
+    "observations": 26340,
+    "annualized_percent_quantiles": {
+      "10%": 6.601478925205555,
+      "50%": 11.180974912641577,
+      "90%": 24.274475481327148,
+      "99%": 53.36147070635388
+    }
+  },
+  "method": {
+    "factor": "Mkt-RF (market excess return)",
+    "source_units": "percent per day",
+    "analysis_units": "decimal simple returns; displayed as percent",
+    "annualization": "252 trading days; descriptive convention",
+    "quantiles": "linear interpolation between order statistics",
+    "volatility_clustering_proxies": "lag-1 ACF of absolute and squared returns",
+    "caveat": "No formal hypothesis test or forecast is performed."
+  },
+  "source": {
+    "source": "Kenneth R. French Data Library",
+    "url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_Factors_daily_TXT.zip",
+    "dataset": "Fama/French 3 Factors [Daily]",
+    "retrieved_at_utc": "2026-12-10T00:22:46.745188+00:00",
+    "archive_file": "F-F_Research_Data_Factors_daily_TXT.zip",
+    "archive_bytes": 180990,
+    "sha256": "063212136535ab9e1053596418198ae17708116a702a24eaec3e9cfcf97c3db2",
+    "format": "ZIP containing whitespace-delimited text",
+    "units": "percent per day; divide by 100 for decimal returns",
+    "notes": [
+      "Mkt-RF is market excess return, not total market return.",
+      "The source may revise historical data; this hash identifies this snapshot.",
+      "Raw data is kept locally and ignored by Git; verify source terms before redistribution."
+    ],
+    "archive_member": "F-F_Research_Data_Factors_daily.txt"
+  }
+}

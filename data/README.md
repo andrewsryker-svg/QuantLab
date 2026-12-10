@@ -21,4 +21,13 @@ python3 python-research/fetch_french_25_portfolios.py
 python3 python-research/compare_var_research.py
 ```
 
-Both archives and their provenance manifests remain local and ignored by Git. The 25-portfolio experiment uses a synthetic equal-weighted daily composite and is documented in `docs/var_validation_study.md`.
+Raw archives remain local and ignored by Git; their provenance manifests are small JSON files that can be tracked. The 25-portfolio experiment uses a synthetic equal-weighted daily composite and is documented in `docs/var_validation_study.md`.
+
+For daily factor regressions, fetch the distinct FF5 archive and run the all-portfolio comparison with:
+
+```bash
+python3 python-research/fetch_french_five_factors.py
+python3 python-research/run_factor_universe.py --factor-set ff5 --output work/factor_universe_ff5.csv
+```
+
+The FF5 fetcher writes the columns Mkt-RF, SMB, HML, RMW, CMA, and RF with a separate provenance manifest. The three-factor archive does not include RMW or CMA. The cross-portfolio CSV and its sidecar contain 25 portfolios, model comparisons, chronological holdout metrics, and source hashes; methods and interpretation are documented in `docs/factor_analysis_engine.md`.

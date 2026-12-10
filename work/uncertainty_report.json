@@ -1,0 +1,332 @@
+{
+  "observations": 26360,
+  "start_date": "1926-07-01",
+  "end_date": "2026-10-30",
+  "market_excess_return": {
+    "mean_daily_percent": 0.030990136570561457,
+    "mean_annualized_percent_simple": 7.8095144157814875,
+    "volatility_daily_percent": 1.0767976297587831,
+    "volatility_annualized_percent": 17.093632444113265,
+    "skewness_moment": -0.158717689101305,
+    "excess_kurtosis_moment": 16.126567774602638,
+    "quantiles_daily_percent": {
+      "1%": -3.07,
+      "5%": -1.58,
+      "50%": 0.06,
+      "95%": 1.4904999999999926,
+      "99%": 2.9740999999999986
+    },
+    "worst_5_percent_mean_daily_percent": -2.5798347107438016,
+    "acf_lag1_returns": 0.045821612071645666,
+    "acf_lag1_absolute_returns": 0.29867213091136463,
+    "acf_lag1_squared_returns": 0.25939174976553525
+  },
+  "factor_summaries": {
+    "Mkt-RF": {
+      "mean_daily_percent": 0.030990136570561457,
+      "mean_annualized_percent_simple": 7.8095144157814875,
+      "volatility_daily_percent": 1.0767976297587831,
+      "volatility_annualized_percent": 17.093632444113265,
+      "skewness_moment": -0.158717689101305,
+      "excess_kurtosis_moment": 16.126567774602638,
+      "quantiles_daily_percent": {
+        "1%": -3.07,
+        "5%": -1.58,
+        "50%": 0.06,
+        "95%": 1.4904999999999926,
+        "99%": 2.9740999999999986
+      }
+    },
+    "SMB": {
+      "mean_daily_percent": 0.0037697268588770864,
+      "mean_annualized_percent_simple": 0.9499711684370258,
+      "volatility_daily_percent": 0.5936875697446987,
+      "volatility_annualized_percent": 9.424497996088723,
+      "skewness_moment": -0.6232064793619762,
+      "excess_kurtosis_moment": 19.935967970359076,
+      "quantiles_daily_percent": {
+        "1%": -1.6500000000000001,
+        "5%": -0.8500000000000001,
+        "50%": 0.01,
+        "95%": 0.8199999999999998,
+        "99%": 1.6
+      }
+    },
+    "HML": {
+      "mean_daily_percent": 0.015140364188163884,
+      "mean_annualized_percent_simple": 3.8153717754172987,
+      "volatility_daily_percent": 0.6276874503793491,
+      "volatility_annualized_percent": 9.96422936867972,
+      "skewness_moment": 0.6490338835383858,
+      "excess_kurtosis_moment": 14.562333344969165,
+      "quantiles_daily_percent": {
+        "1%": -1.76,
+        "5%": -0.86,
+        "50%": 0.01,
+        "95%": 0.9000000000000001,
+        "99%": 1.9299999999999997
+      }
+    }
+  },
+  "factor_correlations": {
+    "columns": [
+      "Mkt-RF",
+      "SMB",
+      "HML"
+    ],
+    "matrix": [
+      [
+        1.0,
+        -0.1325169879545938,
+        0.138784133032526
+      ],
+      [
+        -0.1325169879545938,
+        1.0,
+        -0.06664494737955069
+      ],
+      [
+        0.138784133032526,
+        -0.06664494737955069,
+        1.0
+      ]
+    ]
+  },
+  "rolling_market_volatility": {
+    "window_trading_days": 21,
+    "observations": 26340,
+    "annualized_percent_quantiles": {
+      "10%": 6.601478925205555,
+      "50%": 11.180974912641577,
+      "90%": 24.274475481327148,
+      "99%": 53.36147070635388
+    }
+  },
+  "market_volatility_block_bootstrap": {
+    "block_length_trading_days": 20,
+    "replications": 500,
+    "seed": 20261209,
+    "confidence_level_percentile": 95,
+    "annualized_volatility_percent_interval": [
+      16.247062610078782,
+      18.06758220329867
+    ],
+    "interpretation": "Conditional descriptive interval from a circular moving-block bootstrap; sensitive to block length and sample representativeness."
+  },
+  "decade_summaries": {
+    "1920": {
+      "observations": 1037,
+      "start_date": "1926-07-01",
+      "end_date": "1929-12-31",
+      "mean_daily_percent": 0.047290260366441655,
+      "volatility_annualized_percent": 18.997153677757687,
+      "excess_kurtosis_moment": 31.411606910489944,
+      "quantiles_daily_percent": {
+        "1%": -3.6448,
+        "5%": -1.4,
+        "50%": 0.16,
+        "95%": 1.27,
+        "99%": 2.346800000000012
+      },
+      "worst_5_percent_mean_daily_percent": -3.049811320754717,
+      "acf_lag1_absolute_returns": 0.5971105386380015
+    },
+    "1930": {
+      "observations": 2988,
+      "start_date": "1930-01-02",
+      "end_date": "1939-12-30",
+      "mean_daily_percent": 0.012419678714859439,
+      "volatility_annualized_percent": 27.743192972174608,
+      "excess_kurtosis_moment": 6.260911697608066,
+      "quantiles_daily_percent": {
+        "1%": -4.71,
+        "5%": -2.7365,
+        "50%": 0.01,
+        "95%": 2.726500000000001,
+        "99%": 5.42040000000001
+      },
+      "worst_5_percent_mean_daily_percent": -3.9038000000000004,
+      "acf_lag1_absolute_returns": 0.18941264967255045
+    },
+    "1940": {
+      "observations": 2918,
+      "start_date": "1940-01-02",
+      "end_date": "1949-12-31",
+      "mean_daily_percent": 0.03299177518848526,
+      "volatility_annualized_percent": 12.630499876164375,
+      "excess_kurtosis_moment": 11.8202724147694,
+      "quantiles_daily_percent": {
+        "1%": -2.6845,
+        "5%": -1.21,
+        "50%": 0.08,
+        "95%": 1.1415000000000006,
+        "99%": 1.8282999999999994
+      },
+      "worst_5_percent_mean_daily_percent": -2.068027210884354,
+      "acf_lag1_absolute_returns": 0.1945398770853321
+    },
+    "1950": {
+      "observations": 2598,
+      "start_date": "1950-01-03",
+      "end_date": "1959-12-31",
+      "mean_daily_percent": 0.05976135488837568,
+      "volatility_annualized_percent": 10.04122718220433,
+      "excess_kurtosis_moment": 8.943963456911003,
+      "quantiles_daily_percent": {
+        "1%": -1.8203,
+        "5%": -0.9814999999999999,
+        "50%": 0.1,
+        "95%": 0.9315000000000011,
+        "99%": 1.4706000000000041
+      },
+      "worst_5_percent_mean_daily_percent": -1.5286153846153847,
+      "acf_lag1_absolute_returns": 0.1886879908602686
+    },
+    "1960": {
+      "observations": 2489,
+      "start_date": "1960-01-04",
+      "end_date": "1969-12-31",
+      "mean_daily_percent": 0.018698272398553636,
+      "volatility_annualized_percent": 9.917212365958212,
+      "excess_kurtosis_moment": 10.663390212880646,
+      "quantiles_daily_percent": {
+        "1%": -1.69,
+        "5%": -1.01,
+        "50%": 0.05,
+        "95%": 0.8699999999999999,
+        "99%": 1.622399999999998
+      },
+      "worst_5_percent_mean_daily_percent": -1.46296875,
+      "acf_lag1_absolute_returns": 0.3462761924420764
+    },
+    "1970": {
+      "observations": 2526,
+      "start_date": "1970-01-02",
+      "end_date": "1979-12-31",
+      "mean_daily_percent": 0.0025969912905779886,
+      "volatility_annualized_percent": 13.285982221454873,
+      "excess_kurtosis_moment": 2.517902969782339,
+      "quantiles_daily_percent": {
+        "1%": -2.1275,
+        "5%": -1.3875,
+        "50%": 0.01,
+        "95%": 1.3,
+        "99%": 2.2675
+      },
+      "worst_5_percent_mean_daily_percent": -1.8419685039370077,
+      "acf_lag1_absolute_returns": 0.22015991095317947
+    },
+    "1980": {
+      "observations": 2528,
+      "start_date": "1980-01-02",
+      "end_date": "1989-12-29",
+      "mean_daily_percent": 0.032804588607594935,
+      "volatility_annualized_percent": 15.323397835009795,
+      "excess_kurtosis_moment": 48.52014001403718,
+      "quantiles_daily_percent": {
+        "1%": -2.3384,
+        "5%": -1.37,
+        "50%": 0.06,
+        "95%": 1.43,
+        "99%": 2.231900000000001
+      },
+      "worst_5_percent_mean_daily_percent": -2.165546875,
+      "acf_lag1_absolute_returns": 0.13816630011454534
+    },
+    "1990": {
+      "observations": 2528,
+      "start_date": "1990-01-02",
+      "end_date": "1999-12-31",
+      "mean_daily_percent": 0.05000791139240506,
+      "volatility_annualized_percent": 13.329429169273563,
+      "excess_kurtosis_moment": 5.332891912497145,
+      "quantiles_daily_percent": {
+        "1%": -2.2965,
+        "5%": -1.3,
+        "50%": 0.065,
+        "95%": 1.3565000000000011,
+        "99%": 2.1999999999999997
+      },
+      "worst_5_percent_mean_daily_percent": -1.9655038759689922,
+      "acf_lag1_absolute_returns": 0.16057414078796708
+    },
+    "2000": {
+      "observations": 2515,
+      "start_date": "2000-01-03",
+      "end_date": "2009-12-31",
+      "mean_daily_percent": -0.0024890656063618283,
+      "volatility_annualized_percent": 22.30415357653819,
+      "excess_kurtosis_moment": 6.832523950376055,
+      "quantiles_daily_percent": {
+        "1%": -3.95,
+        "5%": -2.182,
+        "50%": 0.05,
+        "95%": 2.08,
+        "99%": 3.92
+      },
+      "worst_5_percent_mean_daily_percent": -3.2844444444444445,
+      "acf_lag1_absolute_returns": 0.2297711366724255
+    },
+    "2010": {
+      "observations": 2516,
+      "start_date": "2010-01-04",
+      "end_date": "2019-12-31",
+      "mean_daily_percent": 0.05327901430842607,
+      "volatility_annualized_percent": 15.21269942609558,
+      "excess_kurtosis_moment": 4.3734918881618885,
+      "quantiles_daily_percent": {
+        "1%": -2.9025,
+        "5%": -1.5825000000000002,
+        "50%": 0.07,
+        "95%": 1.46,
+        "99%": 2.4169999999999985
+      },
+      "worst_5_percent_mean_daily_percent": -2.3714285714285714,
+      "acf_lag1_absolute_returns": 0.20390203380113928
+    },
+    "2020": {
+      "observations": 1717,
+      "start_date": "2020-01-02",
+      "end_date": "2026-10-30",
+      "mean_daily_percent": 0.05182294700058241,
+      "volatility_annualized_percent": 20.673560676207252,
+      "excess_kurtosis_moment": 12.880532945626339,
+      "quantiles_daily_percent": {
+        "1%": -3.5367999999999995,
+        "5%": -1.8500000000000003,
+        "50%": 0.07,
+        "95%": 1.7739999999999965,
+        "99%": 3.028399999999999
+      },
+      "worst_5_percent_mean_daily_percent": -3.0804597701149428,
+      "acf_lag1_absolute_returns": 0.35167592452455626
+    }
+  },
+  "method": {
+    "factor": "Mkt-RF (market excess return)",
+    "source_units": "percent per day",
+    "analysis_units": "decimal simple returns; displayed as percent",
+    "annualization": "252 trading days; descriptive convention",
+    "quantiles": "linear interpolation between order statistics",
+    "volatility_clustering_proxies": "lag-1 ACF of absolute and squared returns",
+    "volatility_uncertainty": "95% percentile interval from 500 circular moving-block bootstrap replications with 20-trading-day blocks and fixed seed 20261209",
+    "caveat": "No formal hypothesis test or forecast is performed."
+  },
+  "source": {
+    "source": "Kenneth R. French Data Library",
+    "url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_Factors_daily_TXT.zip",
+    "dataset": "Fama/French 3 Factors [Daily]",
+    "retrieved_at_utc": "2026-12-10T00:22:46.745188+00:00",
+    "archive_file": "F-F_Research_Data_Factors_daily_TXT.zip",
+    "archive_bytes": 180990,
+    "sha256": "063212136535ab9e1053596418198ae17708116a702a24eaec3e9cfcf97c3db2",
+    "format": "ZIP containing whitespace-delimited text",
+    "units": "percent per day; divide by 100 for decimal returns",
+    "notes": [
+      "Mkt-RF is market excess return, not total market return.",
+      "The source may revise historical data; this hash identifies this snapshot.",
+      "Raw data is kept locally and ignored by Git; verify source terms before redistribution."
+    ],
+    "archive_member": "F-F_Research_Data_Factors_daily.txt"
+  }
+}

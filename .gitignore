@@ -20,3 +20,4 @@ __pycache__/
 data/*
 !data/.gitkeep
 !data/README.md
+!data/*.manifest.json

@@ -1,0 +1,344 @@
+{
+  "study": "daily Fama/French factor regressions on one 25 size/book-to-market portfolio",
+  "portfolio": {
+    "zero_based_index": 24,
+    "size": "Big",
+    "book_to_market": "High",
+    "return_type": "value-weighted simple return minus daily RF"
+  },
+  "source_members": {
+    "factors": "F-F_Research_Data_5_Factors_2x3_daily.txt",
+    "portfolios": "25_Portfolios_5x5_Daily.txt"
+  },
+  "dates": {
+    "start": "1963-07-01",
+    "end": "2026-10-30",
+    "aligned_observations": 15940
+  },
+  "models": {
+    "CAPM": {
+      "observations": 15940,
+      "residual_degrees_of_freedom": 15938,
+      "r_squared": 0.6597754110913823,
+      "adjusted_r_squared": 0.659754064335898,
+      "residual_standard_error": 0.008005465382129665,
+      "sum_squared_residuals": 1.0214261922405858,
+      "covariance_type": "hac",
+      "hac_lags": 12,
+      "inference_reference": "asymptotic normal",
+      "coefficients": [
+        {
+          "name": "intercept",
+          "value": 7.805648208181549e-05,
+          "standard_error": 6.326422367414231e-05,
+          "t_statistic": 1.2338171172994121,
+          "p_value": 0.21727105951065545,
+          "p_value_underflowed": false
+        },
+        {
+          "name": "MKT-RF",
+          "value": 1.0920399790664947,
+          "standard_error": 0.025337241008481542,
+          "t_statistic": 43.100193059731275,
+          "p_value": 0.0,
+          "p_value_underflowed": true
+        }
+      ],
+      "residual_diagnostics": {
+        "durbin_watson": 1.9433964588800696,
+        "ljung_box_residuals": {
+          "max_lag": 10,
+          "statistic": 60.37536228949486,
+          "degrees_of_freedom": 10,
+          "p_value_chi_square_approx": 3.0772758420076708e-09,
+          "p_value_underflowed_to_zero": false,
+          "null_hypothesis": "autocorrelations through max_lag are jointly zero",
+          "caveat": "Asymptotic reference; squared-return diagnostics are affected by heavy tails."
+        },
+        "warning": "Asymptotic serial-correlation diagnostics; daily factor-model errors may be non-normal and heteroskedastic."
+      }
+    },
+    "FF3": {
+      "observations": 15940,
+      "residual_degrees_of_freedom": 15936,
+      "r_squared": 0.8427120620474755,
+      "adjusted_r_squared": 0.8426824521193971,
+      "residual_standard_error": 0.005443505862662407,
+      "sum_squared_residuals": 0.47221166484052224,
+      "covariance_type": "hac",
+      "hac_lags": 12,
+      "inference_reference": "asymptotic normal",
+      "coefficients": [
+        {
+          "name": "intercept",
+          "value": -9.911207978747816e-05,
+          "standard_error": 4.567008523585517e-05,
+          "t_statistic": -2.170175056070755,
+          "p_value": 0.02999358696772135,
+          "p_value_underflowed": false
+        },
+        {
+          "name": "MKT-RF",
+          "value": 1.1914627391362174,
+          "standard_error": 0.01213701496604665,
+          "t_statistic": 98.16769135321488,
+          "p_value": 0.0,
+          "p_value_underflowed": true
+        },
+        {
+          "name": "SMB",
+          "value": -0.052638206243832,
+          "standard_error": 0.014282620905808601,
+          "t_statistic": -3.6854724767234117,
+          "p_value": 0.00022827875230099653,
+          "p_value_underflowed": false
+        },
+        {
+          "name": "HML",
+          "value": 1.0201666111419803,
+          "standard_error": 0.020727007604838175,
+          "t_statistic": 49.21919413508823,
+          "p_value": 0.0,
+          "p_value_underflowed": true
+        }
+      ],
+      "residual_diagnostics": {
+        "durbin_watson": 1.903317947483201,
+        "ljung_box_residuals": {
+          "max_lag": 10,
+          "statistic": 82.2486671249946,
+          "degrees_of_freedom": 10,
+          "p_value_chi_square_approx": 1.8170352772929067e-13,
+          "p_value_underflowed_to_zero": false,
+          "null_hypothesis": "autocorrelations through max_lag are jointly zero",
+          "caveat": "Asymptotic reference; squared-return diagnostics are affected by heavy tails."
+        },
+        "warning": "Asymptotic serial-correlation diagnostics; daily factor-model errors may be non-normal and heteroskedastic."
+      }
+    },
+    "FF5": {
+      "observations": 15940,
+      "residual_degrees_of_freedom": 15934,
+      "r_squared": 0.8523963873439899,
+      "adjusted_r_squared": 0.8523500701566371,
+      "residual_standard_error": 0.005273594506267222,
+      "sum_squared_residuals": 0.4431372715294181,
+      "covariance_type": "hac",
+      "hac_lags": 12,
+      "inference_reference": "asymptotic normal",
+      "coefficients": [
+        {
+          "name": "intercept",
+          "value": -3.1912334257555176e-05,
+          "standard_error": 4.36766265824388e-05,
+          "t_statistic": -0.7306501613012913,
+          "p_value": 0.46499286469555723,
+          "p_value_underflowed": false
+        },
+        {
+          "name": "MKT-RF",
+          "value": 1.1421258274241097,
+          "standard_error": 0.010690670544571103,
+          "t_statistic": 106.83388124836564,
+          "p_value": 0.0,
+          "p_value_underflowed": true
+        },
+        {
+          "name": "SMB",
+          "value": -0.1260099661985632,
+          "standard_error": 0.01625374073088935,
+          "t_statistic": -7.752674801751211,
+          "p_value": 8.997683167910959e-15,
+          "p_value_underflowed": false
+        },
+        {
+          "name": "HML",
+          "value": 1.1165630315901143,
+          "standard_error": 0.021862417282513782,
+          "t_statistic": 51.07225871510443,
+          "p_value": 0.0,
+          "p_value_underflowed": true
+        },
+        {
+          "name": "RMW",
+          "value": -0.2868297537950948,
+          "standard_error": 0.026880585692984977,
+          "t_statistic": -10.670517267410164,
+          "p_value": 1.398456874560017e-26,
+          "p_value_underflowed": false
+        },
+        {
+          "name": "CMA",
+          "value": -0.235263637145035,
+          "standard_error": 0.02558309342547373,
+          "t_statistic": -9.196059023525946,
+          "p_value": 3.713187089502406e-20,
+          "p_value_underflowed": false
+        }
+      ],
+      "residual_diagnostics": {
+        "durbin_watson": 1.914689450791119,
+        "ljung_box_residuals": {
+          "max_lag": 10,
+          "statistic": 61.74331096858754,
+          "degrees_of_freedom": 10,
+          "p_value_chi_square_approx": 1.6931122177724174e-09,
+          "p_value_underflowed_to_zero": false,
+          "null_hypothesis": "autocorrelations through max_lag are jointly zero",
+          "caveat": "Asymptotic reference; squared-return diagnostics are affected by heavy tails."
+        },
+        "warning": "Asymptotic serial-correlation diagnostics; daily factor-model errors may be non-normal and heteroskedastic."
+      }
+    }
+  },
+  "chronological_holdout": {
+    "training_fraction": 0.7,
+    "models": {
+      "CAPM": {
+        "training_observations": 11158,
+        "test_observations": 4782,
+        "training_end_date": "2007-10-26",
+        "test_start_date": "2007-10-29",
+        "training_fit_coefficients": [
+          {
+            "name": "intercept",
+            "value": 9.133942947059717e-05,
+            "standard_error": 6.451492711663664e-05,
+            "t_statistic": 1.4157875324801108,
+            "p_value": 0.1568377209599976,
+            "p_value_underflowed": false
+          },
+          {
+            "name": "MKT-RF",
+            "value": 0.9346739536781689,
+            "standard_error": 0.014363718023635884,
+            "t_statistic": 65.07186733547246,
+            "p_value": 0.0,
+            "p_value_underflowed": true
+          }
+        ],
+        "covariance_type": "hac",
+        "hac_lags": 11,
+        "inference_reference": "asymptotic normal",
+        "test_rmse": 0.011439233211968047,
+        "test_r_squared_vs_training_mean": 0.6490694724737287,
+        "predictions_use_only_prior_training_rows": true
+      },
+      "FF3": {
+        "training_observations": 11158,
+        "test_observations": 4782,
+        "training_end_date": "2007-10-26",
+        "test_start_date": "2007-10-29",
+        "training_fit_coefficients": [
+          {
+            "name": "intercept",
+            "value": -0.00017391536822929085,
+            "standard_error": 5.2825927285644717e-05,
+            "t_statistic": -3.292235028622996,
+            "p_value": 0.000993945098448804,
+            "p_value_underflowed": false
+          },
+          {
+            "name": "MKT-RF",
+            "value": 1.184462585296927,
+            "standard_error": 0.014024205588203983,
+            "t_statistic": 84.45844421256918,
+            "p_value": 0.0,
+            "p_value_underflowed": true
+          },
+          {
+            "name": "SMB",
+            "value": -0.08629538773278529,
+            "standard_error": 0.016057202554846696,
+            "t_statistic": -5.3742479387692565,
+            "p_value": 7.690297832511383e-08,
+            "p_value_underflowed": false
+          },
+          {
+            "name": "HML",
+            "value": 1.007947512968956,
+            "standard_error": 0.027234489659549554,
+            "t_statistic": 37.0099651423256,
+            "p_value": 7.91738269792579e-300,
+            "p_value_underflowed": false
+          }
+        ],
+        "covariance_type": "hac",
+        "hac_lags": 11,
+        "inference_reference": "asymptotic normal",
+        "test_rmse": 0.0063271718645440105,
+        "test_r_squared_vs_training_mean": 0.8926389911600885,
+        "predictions_use_only_prior_training_rows": true
+      },
+      "FF5": {
+        "training_observations": 11158,
+        "test_observations": 4782,
+        "training_end_date": "2007-10-26",
+        "test_start_date": "2007-10-29",
+        "training_fit_coefficients": [
+          {
+            "name": "intercept",
+            "value": -0.00013550335365475984,
+            "standard_error": 5.042452698021236e-05,
+            "t_statistic": -2.687250863214526,
+            "p_value": 0.007204282320759643,
+            "p_value_underflowed": false
+          },
+          {
+            "name": "MKT-RF",
+            "value": 1.1601079727170756,
+            "standard_error": 0.012672814306867885,
+            "t_statistic": 91.54304202882295,
+            "p_value": 0.0,
+            "p_value_underflowed": true
+          },
+          {
+            "name": "SMB",
+            "value": -0.13038402792692766,
+            "standard_error": 0.018156586250624905,
+            "t_statistic": -7.18108713428661,
+            "p_value": 6.915925520290599e-13,
+            "p_value_underflowed": false
+          },
+          {
+            "name": "HML",
+            "value": 1.0883650067163044,
+            "standard_error": 0.0353410906776798,
+            "t_statistic": 30.796022019877213,
+            "p_value": 2.962355388911507e-208,
+            "p_value_underflowed": false
+          },
+          {
+            "name": "RMW",
+            "value": -0.14932794725650295,
+            "standard_error": 0.03749688774171722,
+            "t_statistic": -3.982409107792909,
+            "p_value": 6.822021779253355e-05,
+            "p_value_underflowed": false
+          },
+          {
+            "name": "CMA",
+            "value": -0.16389418356898922,
+            "standard_error": 0.03750361026391797,
+            "t_statistic": -4.3700908370059235,
+            "p_value": 1.2419486188957935e-05,
+            "p_value_underflowed": false
+          }
+        ],
+        "covariance_type": "hac",
+        "hac_lags": 11,
+        "inference_reference": "asymptotic normal",
+        "test_rmse": 0.006009802302158513,
+        "test_r_squared_vs_training_mean": 0.9031392800904803,
+        "predictions_use_only_prior_training_rows": true
+      }
+    }
+  },
+  "rolling_window": null,
+  "assumptions_and_limitations": [
+    "OLS inference uses conventional homoskedastic iid standard errors and Student-t p-values.",
+    "Daily financial residuals may be serially dependent, heteroskedastic, heavy-tailed, and non-normal.",
+    "A single portfolio and data library snapshot do not establish investment profitability or causal pricing claims.",
+    "The holdout is chronological; coefficients are fitted on the prefix and held fixed through the test interval."
+  ]
+}

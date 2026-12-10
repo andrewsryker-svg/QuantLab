@@ -1,0 +1,63 @@
+{
+  "study": "CAPM, FF3, and FF5 cross-portfolio comparison",
+  "factor_set": "ff5",
+  "factor_archive_member": "F-F_Research_Data_5_Factors_2x3_daily.txt",
+  "portfolio_archive_member": "25_Portfolios_5x5_Daily.txt",
+  "factor_source_manifest": {
+    "source": "Kenneth R. French Data Library",
+    "url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_5_Factors_2x3_daily_TXT.zip",
+    "dataset": "Fama/French 5 Factors (2x3) [Daily]",
+    "retrieved_at_utc": "2026-12-10T02:52:10.808709+00:00",
+    "archive_file": "F-F_Research_Data_5_Factors_2x3_daily_TXT.zip",
+    "archive_bytes": 152577,
+    "sha256": "793d56703fa2548211a23413e24867ec2be8e4b0a0855bd376a47b396c589fcc",
+    "schema": [
+      "Mkt-RF",
+      "SMB",
+      "HML",
+      "RMW",
+      "CMA",
+      "RF"
+    ],
+    "format": "ZIP containing whitespace-delimited text",
+    "units": "percent per day; divide by 100 for decimal returns",
+    "notes": [
+      "This is a distinct five-factor daily archive; the three-factor archive does not contain RMW or CMA.",
+      "The source may revise historical observations; SHA-256 identifies this snapshot.",
+      "Raw data is local and ignored by Git; verify source terms before redistribution."
+    ]
+  },
+  "portfolio_source_manifest": {
+    "source": "Kenneth R. French Data Library",
+    "url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/25_Portfolios_5x5_Daily_TXT.zip",
+    "dataset": "25 Portfolios Formed on Size and Book-to-Market [Daily]",
+    "retrieved_at_utc": "2026-12-10T02:16:51.784103+00:00",
+    "archive_file": "25_Portfolios_5x5_Daily_TXT.zip",
+    "archive_bytes": 4029547,
+    "sha256": "f27c6901569669e4d28c6e0a050c36dd107c2576adc39db0cf6905e8017ceeea",
+    "units": "percent per day; values converted to decimal simple returns",
+    "notes": [
+      "Returns are value-weighted within 25 size/book-to-market portfolios.",
+      "This is a second dataset from the same provider, not an independent data vendor.",
+      "Raw archive remains local and ignored by Git; verify source terms before redistribution."
+    ]
+  },
+  "aligned_dates": {
+    "start": "1963-07-01",
+    "end": "2026-10-30",
+    "count": 15940
+  },
+  "portfolio_count": 25,
+  "model_rows": 75,
+  "training_fraction": 0.7,
+  "covariance": "classical",
+  "requested_hac_lags": null,
+  "effective_hac_lags": null,
+  "out_of_sample": "chronological fixed-coefficient holdout; each model is fitted on the initial prefix only",
+  "limitations": [
+    "Higher in-sample R-squared does not establish expected returns or investment performance.",
+    "The holdout is one time period; results are not adjusted for model selection or multiple comparisons.",
+    "HAC errors address heteroskedasticity and autocorrelation in inference, not parameter instability or forecast bias.",
+    "All source data come from the Kenneth R. French Data Library."
+  ]
+}

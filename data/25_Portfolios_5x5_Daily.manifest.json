@@ -1,0 +1,15 @@
+{
+  "source": "Kenneth R. French Data Library",
+  "url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/25_Portfolios_5x5_Daily_TXT.zip",
+  "dataset": "25 Portfolios Formed on Size and Book-to-Market [Daily]",
+  "retrieved_at_utc": "2026-12-10T02:16:51.784103+00:00",
+  "archive_file": "25_Portfolios_5x5_Daily_TXT.zip",
+  "archive_bytes": 4029547,
+  "sha256": "f27c6901569669e4d28c6e0a050c36dd107c2576adc39db0cf6905e8017ceeea",
+  "units": "percent per day; values converted to decimal simple returns",
+  "notes": [
+    "Returns are value-weighted within 25 size/book-to-market portfolios.",
+    "This is a second dataset from the same provider, not an independent data vendor.",
+    "Raw archive remains local and ignored by Git; verify source terms before redistribution."
+  ]
+}
