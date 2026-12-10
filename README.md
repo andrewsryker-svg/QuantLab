@@ -1,0 +1,96 @@
+# QuantLab
+
+QuantLab is an open-source quantitative research project for exploring financial models with clear mathematics, reproducible experiments, and carefully tested code. It is intended as both an educational portfolio project and a useful personal research tool.
+
+The current release is a small C++20 Monte Carlo engine. It simulates terminal asset prices under Geometric Brownian Motion (GBM). It is a mathematical model, not a market forecast or investment advice.
+
+## Current capabilities
+
+- Simulates a configurable number of terminal prices with a reproducible seed.
+- Simulates complete GBM paths with a configurable number of steps.
+- Reports the sample mean, median, 5th and 95th percentiles, and fraction of outcomes above the starting price.
+- Prints the analytical expected terminal price for comparison.
+- Checks deterministic, statistical, reproducibility, and invalid-input behavior.
+
+The terminal-price API is useful for distribution statistics without storing intermediate values. The path API returns each simulation as `steps + 1` prices, including the initial value at time zero. Python research and a visualization dashboard are future stages.
+
+## Model
+
+For initial price `S_0`, annual drift `mu`, annual volatility `sigma`, horizon `T`, and standard normal draw `Z`, the engine calculates:
+
+```text
+S_T = S_0 * exp((mu - 0.5 * sigma^2) * T + sigma * sqrt(T) * Z)
+```
+
+The `-0.5 * sigma^2` term makes the expected terminal price `E[S_T] = S_0 * exp(mu * T)`. Defaults are `S_0 = 100`, `mu = 0.05`, `sigma = 0.20`, `T = 1`, 100,000 simulations, and seed 42. The model’s median is `S_0 * exp((mu - 0.5*sigma^2)*T)`.
+
+For a path with `M` steps, the engine uses `dt = T / M` and applies one independent standard normal shock per step:
+
+```text
+S_(t+dt) = S_t * exp((mu - 0.5 * sigma^2) * dt + sigma * sqrt(dt) * Z)
+```
+
+`simulate_price_paths(config, M)` returns one vector per simulation, each containing `M + 1` values. The initial value is at index 0; the terminal value is at index `M`. More steps give more time points, while the exact GBM formula keeps the analytical terminal distribution consistent for any positive step count.
+
+Both simulation functions reject invalid settings with `std::invalid_argument`. If finite inputs produce a price that is non-finite or nonpositive in floating-point arithmetic, the engine throws `std::overflow_error` rather than returning an invalid sample.
+
+## Build and run (CMake)
+
+Requires CMake 3.20+ and a C++20 compiler. On macOS, Apple Command Line Tools provide Apple Clang.
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+./build/quantlab
+ctest --test-dir build --output-on-failure
+```
+
+To customize parameters, edit the `SimulationConfig` values in `cpp-engine/src/main.cpp` and rebuild. The library API is in `cpp-engine/include/monte_carlo.h`.
+
+## Build and run (direct compiler)
+
+If CMake is not installed, compile with Apple Clang or another C++20 compiler:
+
+```bash
+clang++ -std=c++20 -O2 -Wall -Wextra -Wpedantic \
+  -Icpp-engine/include \
+  cpp-engine/src/main.cpp cpp-engine/src/monte_carlo.cpp \
+  -o /tmp/quantlab
+/tmp/quantlab
+
+clang++ -std=c++20 -O2 -Wall -Wextra -Wpedantic \
+  -Icpp-engine/include \
+  cpp-engine/tests/test_monte_carlo.cpp cpp-engine/src/monte_carlo.cpp \
+  -o /tmp/quantlab_tests
+/tmp/quantlab_tests
+```
+
+The tests use explicit checks rather than `assert`, so they remain active in release builds. Statistical tests allow six theoretical standard errors to account for expected Monte Carlo variation; the variance check uses the lognormal fourth moment to estimate its uncertainty. Path checks cover dimensions, initial value, zero-volatility deterministic evolution, reproducibility, step validation, and terminal mean. Extreme finite inputs verify explicit overflow reporting.
+
+## Independent Python check
+
+The standard-library-only research script independently samples the same GBM formula and compares the sample mean and variance with their analytical values:
+
+```bash
+python3 python-research/validate_gbm.py
+```
+
+Python and C++ use different random number generators, so their exact samples are expected to differ. The comparison is statistical, not draw-by-draw.
+
+## Repository layout
+
+```text
+cpp-engine/      C++ model library, CLI, and tests
+python-research/ Independent analysis and validation
+data/            Local datasets (ignored by Git except data/.gitkeep)
+docs/            Project handoff and design notes
+```
+
+## Development direction
+
+1. Preserve the tested terminal-price API and path API.
+2. Expand independent Python analysis with distribution summaries and plots.
+3. Study where historical returns depart from GBM assumptions, using a documented dataset and reproducible methodology.
+4. Consider an interactive dashboard after the research layer is stable.
+
+See [docs/CODEX_HANDOFF.md](docs/CODEX_HANDOFF.md) for current implementation details, test coverage, and the next engineering milestone.
