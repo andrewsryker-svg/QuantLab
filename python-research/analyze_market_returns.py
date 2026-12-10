@@ -348,6 +348,9 @@ def analyze(observations: List[Observation]) -> dict:
             "acf_lag1_absolute_returns": autocorrelation(
                 [abs(x) for x in values], 1
             ),
+            "ljung_box_squared_returns_lag10": ljung_box(
+                [x * x for x in values], min(10, len(values) - 1)
+            ),
         }
 
     return {

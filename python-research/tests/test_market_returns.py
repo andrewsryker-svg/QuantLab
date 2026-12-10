@@ -54,6 +54,10 @@ class MarketReturnReaderTests(unittest.TestCase):
         self.assertEqual(report["decade_summaries"]["2020"]["start_date"], "2024-01-02")
         self.assertEqual(report["decade_summaries"]["2020"]["end_date"], "2024-01-04")
         self.assertEqual(
+            report["decade_summaries"]["2020"]["ljung_box_squared_returns_lag10"]["max_lag"],
+            2,
+        )
+        self.assertEqual(
             report["market_volatility_block_bootstrap"]["replications"], 500
         )
         self.assertEqual(

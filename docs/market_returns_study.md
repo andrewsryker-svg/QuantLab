@@ -32,7 +32,7 @@ Metrics are descriptive:
 - Ljung–Box portmanteau statistic through lag 10 on squared returns, with an asymptotic chi-square reference tail probability.
 - Summary moments and the pairwise correlation matrix for `Mkt-RF`, `SMB`, and `HML`.
 - Rolling 21-observation sample volatility for `Mkt-RF`, annualized with `sqrt(252)`; report 10%, 50%, 90%, and 99% quantiles of that volatility series.
-- Calendar-decade groups with observation counts, date bounds, annualized volatility, excess kurtosis, tail quantiles, worst-5% mean, and absolute-return lag-one autocorrelation.
+- Calendar-decade groups with observation counts, date bounds, annualized volatility, excess kurtosis, tail quantiles, worst-5% mean, absolute-return lag-one autocorrelation, and squared-return Ljung–Box diagnostics.
 - A 95% percentile interval for full-sample annualized volatility using 500 circular moving-block bootstrap replications, 20-trading-day blocks, and seed `20261209`.
 
 No stationarity claim, formal significance test, causal claim, strategy, or forecast is made. Autocorrelation of absolute or squared returns is a diagnostic for volatility clustering, not a standalone inferential test.
@@ -83,6 +83,8 @@ Selected decade summaries from the current snapshot:
 | 2020–2026-10-30 | 1,717 | 20.67% | 12.88 | 0.352 |
 
 These statistics show why whole-history averages can hide major changes in market behavior. The current decade is incomplete; calendar bins have unequal lengths; and the ACFs and moments have sampling uncertainty. This is an exploratory comparison, not a formal structural-break or regime-switching test.
+
+The squared-return Ljung–Box statistic is elevated in every decade in this snapshot, and lag-one absolute-return autocorrelation is positive in each decade (approximately 0.138–0.597). This suggests the full-sample volatility-dependence signal is not driven by only one decade. The 1920s group is partial, the current decade is partial, decade tests are repeated exploratory diagnostics, and their asymptotic p-values are sensitive to heavy tails. Do not interpret them as calibrated probabilities of a future event.
 
 ## Reproduce
 
