@@ -12,6 +12,7 @@ from analyze_market_returns import (
     analyze,
     chi_square_survival,
     ljung_box,
+    historical_var_expected_shortfall,
     moving_block_bootstrap_volatility_interval,
     parse_archive,
 )
@@ -97,6 +98,17 @@ class MarketReturnReaderTests(unittest.TestCase):
         result = ljung_box(values, 5)
         self.assertGreater(result["statistic"], 100.0)
         self.assertLess(result["p_value_chi_square_approx"], 1e-10)
+
+    def test_historical_var_and_expected_shortfall_sign_and_tail(self) -> None:
+        returns = [-0.10, -0.05, -0.02, 0.01, 0.03]
+        result = historical_var_expected_shortfall(returns, 0.80)
+        self.assertAlmostEqual(result["var_loss_percent"], 6.0)
+        self.assertAlmostEqual(result["expected_shortfall_loss_percent"], 10.0)
+        self.assertEqual(result["tail_observations"], 1)
+
+    def test_var_rejects_invalid_confidence_level(self) -> None:
+        with self.assertRaisesRegex(ValueError, "confidence_level"):
+            historical_var_expected_shortfall([0.1, -0.1], 1.0)
 
     def test_rejects_missing_value_sentinel(self) -> None:
         path = self.make_archive(

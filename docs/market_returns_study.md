@@ -28,6 +28,8 @@ Metrics are descriptive:
 - Moment skewness and excess kurtosis.
 - Linearly interpolated 1%, 5%, 50%, 95%, and 99% quantiles.
 - Mean of returns at or below the empirical 5th percentile.
+- Historical 95% and 99% one-day VaR and Expected Shortfall (ES), reported as positive losses. VaR uses the linear-interpolated return quantile; ES averages observed returns at or below that cutoff.
+- Rolling 252-observation historical VaR and ES, summarized by their 10%, 50%, 90%, and 99% quantiles.
 - Lag-one autocorrelation of returns, absolute returns, and squared returns.
 - Ljung–Box portmanteau statistic through lag 10 on squared returns, with an asymptotic chi-square reference tail probability.
 - Summary moments and the pairwise correlation matrix for `Mkt-RF`, `SMB`, and `HML`.
@@ -40,6 +42,8 @@ No stationarity claim, formal significance test, causal claim, strategy, or fore
 The block bootstrap resamples circular contiguous blocks to retain some local serial dependence. Each replication concatenates complete 20-observation blocks; because 26,360 is divisible by 20, each replicate has exactly 26,360 observations. Its percentile interval is conditional on the observed sample, assumes that sample is representative of the process being summarized, and is sensitive to block length. It cannot account for unobserved future regimes and is not a forecast interval.
 
 The Ljung–Box test evaluates a joint zero-autocorrelation null through the selected lag. For squared returns it is commonly used as a volatility-dependence diagnostic. The chi-square p-value is asymptotic; extreme heavy tails can affect its calibration. A reported underflow means the probability is below the floating-point range, not literally zero. Treat it as evidence of dependence in this sample, not as proof of a model or of future predictability.
+
+Historical VaR and ES use empirical market excess returns. A 95% VaR loss of 1.58% means the interpolated 5th-percentile daily excess return is -1.58%. ES averages observations at or below the cutoff; with discrete empirical samples, the realized tail count may differ slightly from exactly 5% or 1%. Rolling windows overlap and are retrospective estimates, not forward-looking forecasts. A market-excess-return loss is not the same as a total-return portfolio loss.
 
 ## Snapshot results
 
@@ -63,6 +67,13 @@ The Ljung–Box test evaluates a joint zero-autocorrelation null through the sel
 | Rolling 21-day annualized volatility, 90th percentile | 24.274% |
 | Rolling 21-day annualized volatility, 99th percentile | 53.361% |
 | Full-sample annualized volatility, block-bootstrap 95% interval (20-day blocks) | 16.247%–18.068% |
+| Historical 95% one-day VaR loss | 1.580% |
+| Historical 95% one-day ES loss | 2.580% |
+| Historical 99% one-day VaR loss | 3.070% |
+| Historical 99% one-day ES loss | 4.493% |
+| Rolling 252-day 95% VaR loss, median | 1.300% |
+| Rolling 252-day 95% ES loss, median | 1.824% |
+| Rolling 252-day 95% ES loss, 99th percentile | 6.201% |
 
 These snapshot numbers are produced by `python-research/analyze_market_returns.py` and should be regenerated from the local archive and manifest. A higher lag-one ACF for magnitudes than for raw returns is consistent with volatility clustering in this sample. Large excess kurtosis indicates a distribution with substantially heavier tails than a Gaussian with the same variance. These descriptive comparisons alone do not establish statistical significance or predict future returns.
 

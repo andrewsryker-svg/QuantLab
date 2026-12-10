@@ -237,6 +237,46 @@ def summarize_factor(values: List[float]) -> dict:
     }
 
 
+def historical_var_expected_shortfall(
+    returns: List[float], confidence_level: float = 0.95
+) -> dict:
+    """Historical loss VaR and ES, reported as positive loss percentages.
+
+    VaR is the interpolated lower-tail return quantile converted to a loss.
+    ES is the average loss among observations at or below that quantile.
+    """
+    if not 0.0 < confidence_level < 1.0:
+        raise ValueError("confidence_level must be strictly between 0 and 1")
+    if len(returns) < 2:
+        raise ValueError("at least two returns are required")
+    tail_probability = 1.0 - confidence_level
+    ordered = sorted(returns)
+    return_cutoff = quantile(ordered, tail_probability)
+    tail_returns = [value for value in returns if value <= return_cutoff]
+    return {
+        "confidence_level_percent": confidence_level * 100.0,
+        "var_loss_percent": -return_cutoff * 100.0,
+        "expected_shortfall_loss_percent":
+            -statistics.mean(tail_returns) * 100.0,
+        "tail_probability": tail_probability,
+        "tail_observations": len(tail_returns),
+        "quantile_method": "linear interpolation; ES averages observations at or below cutoff",
+    }
+
+
+def rolling_historical_risk(
+    returns: List[float], *, window: int, confidence_level: float
+) -> List[dict]:
+    if window < 2 or window > len(returns):
+        raise ValueError("window must be between 2 and sample length")
+    return [
+        historical_var_expected_shortfall(
+            returns[start:start + window], confidence_level
+        )
+        for start in range(len(returns) - window + 1)
+    ]
+
+
 def moving_block_bootstrap_volatility_interval(
     values: List[float], *, block_length: int, replications: int, seed: int
 ) -> dict:
@@ -314,6 +354,12 @@ def analyze(observations: List[Observation]) -> dict:
     rolling_window = min(21, len(returns))
     rolling_volatility = rolling_sample_volatility(returns, rolling_window)
     ordered_rolling_volatility = sorted(rolling_volatility)
+    risk_window = min(252, len(returns))
+    rolling_risk = rolling_historical_risk(
+        returns, window=risk_window, confidence_level=0.95
+    )
+    var_series = [x["var_loss_percent"] for x in rolling_risk]
+    es_series = [x["expected_shortfall_loss_percent"] for x in rolling_risk]
     decades = {}
     for observation in observations:
         decade = (observation.day.year // 10) * 10
@@ -359,6 +405,12 @@ def analyze(observations: List[Observation]) -> dict:
         "end_date": observations[-1].day.isoformat(),
         "market_excess_return": {
             **summarize_factor(returns),
+            "historical_risk_95_percent": historical_var_expected_shortfall(
+                returns, 0.95
+            ),
+            "historical_risk_99_percent": historical_var_expected_shortfall(
+                returns, 0.99
+            ),
             "worst_5_percent_mean_daily_percent": statistics.mean(lower_tail) * 100.0,
             "acf_lag1_returns": autocorrelation(returns, 1),
             "acf_lag1_absolute_returns": autocorrelation(absolute, 1),
@@ -388,6 +440,20 @@ def analyze(observations: List[Observation]) -> dict:
                 ) * math.sqrt(252.0) * 100.0
                 for p in (0.1, 0.5, 0.9, 0.99)
             },
+        },
+        "rolling_historical_risk": {
+            "window_trading_days": risk_window,
+            "observations": len(rolling_risk),
+            "confidence_level_percent": 95.0,
+            "var_loss_percent_quantiles": {
+                f"{int(p * 100)}%": quantile(sorted(var_series), p)
+                for p in (0.1, 0.5, 0.9, 0.99)
+            },
+            "expected_shortfall_loss_percent_quantiles": {
+                f"{int(p * 100)}%": quantile(sorted(es_series), p)
+                for p in (0.1, 0.5, 0.9, 0.99)
+            },
+            "caveat": "Overlapping historical windows; descriptive, not a forecast or backtest.",
         },
         "market_volatility_block_bootstrap":
             moving_block_bootstrap_volatility_interval(
