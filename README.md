@@ -116,3 +116,14 @@ To write a machine-readable report locally without printing it to the terminal:
 ```bash
 python3 python-research/analyze_market_returns.py --output work/market_returns_report.json
 ```
+
+## Local research interface
+
+Build the self-contained QuantLab workspace from the bundled French daily factor archive:
+
+```bash
+python3 python-research/build_dashboard.py
+open work/quantlab_dashboard.html
+```
+
+The interface has a multi-variable data explorer, historical risk benchmark view, and interactive GBM Monte Carlo lab. The data explorer can also open a local CSV file in your browser; files are read locally and are not uploaded. CSV columns should include numeric variables and optionally a date column. Its correlation matrix shows up to 12 selected variables at once. The browser Monte Carlo lab uses the same GBM equation as the C++ engine but a different seeded random-number generator, so its samples differ from C++ outputs.

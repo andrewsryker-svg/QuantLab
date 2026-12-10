@@ -53,6 +53,10 @@ A direct `clang++ -std=c++20` fallback is documented in the root README. Keep ge
 
 The 70/30 chronological VaR holdout compares three 95% one-day VaR rules: fixed empirical training quantile, expanding empirical quantile, and Gaussian EWMA. EWMA assumes zero conditional mean, initializes variance with training mean squared return, uses fixed lambda 0.94, and updates only after scoring a return: `v[t+1] = lambda*v[t] + (1-lambda)*r[t]^2`. With the local 1926-07-01 to 2026-10-30 archive (26,360 observations), the holdout has 18,452 training and 7,908 evaluation observations. Exception rates were 8.37% fixed historical, 7.32% expanding historical, and 5.82% EWMA against a nominal 5%. This single split is descriptive and does not establish model superiority or investment profitability.
 
+## Local UI
+
+`python-research/build_dashboard.py` builds `work/quantlab_dashboard.html`, a dependency-free local workspace with a multivariable factor explorer, CSV import, risk benchmark view, and browser-side GBM terminal/path simulation. The browser uses the same GBM transition equation but a different seeded PRNG than the C++ engine. Rebuild after refreshing the local archive.
+
 ## Next milestone
 
-Extend the VaR comparison to multiple rolling-origin evaluation windows and quantify uncertainty in exception rates while accounting for temporal dependence. Keep model choices fixed before each evaluation segment, and report coverage alongside exception clustering. Build further visualizations only when they help inspect research results; keep the numerical interfaces stable before considering a dashboard. Independent checks should focus on analytical and forecast-evaluation properties, not equality of pseudorandom samples.
+Extend the VaR comparison to multiple rolling-origin evaluation windows and quantify uncertainty in exception rates while accounting for temporal dependence. Keep model choices fixed before each evaluation segment, and report coverage alongside exception clustering. Keep this local UI small while the research and numerical interfaces mature. Independent checks should focus on analytical and forecast-evaluation properties, not equality of pseudorandom samples.
