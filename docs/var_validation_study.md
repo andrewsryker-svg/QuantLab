@@ -35,3 +35,20 @@ On the market-excess series with the same five-fold protocol, pooled EWMA except
 The two datasets share a provider, and the second series is a constructed portfolio composite. Neither is a broad independent replication across data vendors. The EWMA assumes a zero conditional mean and Gaussian conditional returns. Five blocks do not provide enough independent units for strong inference; the block-bootstrap interval is only an exploratory dependence-aware summary, and the study says nothing about transaction costs or profitability. Raw data are excluded from Git; users should review current source terms before any redistribution.
 
 The production rolling-origin report also includes Christoffersen first-order independence diagnostics. In the market-excess evaluation, the independence likelihood-ratio statistics were 98.81 (expanding historical), 101.18 (fixed historical), and 25.90 (EWMA). These large values indicate that exception transitions depart from a simple independent Bernoulli pattern under the test's asymptotic reference. Because observations and rolling forecast rules are dependent and the innovations are heavy-tailed, the nominal chi-square p-values are not calibrated inference. Treat the statistic as evidence to inspect exception clustering, not proof that a model is profitable or unusable.
+
+## Bootstrap block-length sensitivity
+
+The report recomputes intervals at 5, 10, 20, and 40 forecast blocks, keeping 1,000 replications and the seed fixed. EWMA intervals are comparatively stable here; historical benchmark intervals widen as longer blocks preserve more serial structure.
+
+| Dataset | Block length | Expanding historical | Fixed historical | EWMA Gaussian |
+|---|---:|---:|---:|---:|
+| Market excess | 5 | 5.34–6.31% | 5.52–6.50% | 5.05–5.90% |
+| Market excess | 10 | 5.26–6.37% | 5.44–6.57% | 5.02–5.90% |
+| Market excess | 20 | 5.17–6.53% | 5.36–6.75% | 5.02–5.93% |
+| Market excess | 40 | 5.02–6.72% | 5.23–6.93% | 5.05–5.93% |
+| Portfolio composite | 5 | 4.84–5.75% | 4.99–5.92% | 5.02–5.87% |
+| Portfolio composite | 10 | 4.76–5.80% | 4.91–5.96% | 5.01–5.87% |
+| Portfolio composite | 20 | 4.70–5.93% | 4.83–6.09% | 5.02–5.91% |
+| Portfolio composite | 40 | 4.51–6.12% | 4.66–6.33% | 5.02–5.89% |
+
+The EWMA interval's lower endpoint remains just above 5% in these runs, while historical intervals generally include 5%. This is not a robust rejection of nominal coverage: interval endpoints depend on resampling design, all windows come from the same market history, and the exceptions are demonstrably dependent. The useful conclusion is that uncertainty claims need to show block-length sensitivity explicitly.

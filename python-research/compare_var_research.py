@@ -110,6 +110,17 @@ def main():
             "pooled_exception_rate_percent": ewma["exception_rate_percent"],
             "worst_fold_exception_rate_percent": ewma["worst_fold_exception_rate_percent"],
         }
+    block_sensitivity = {}
+    for dataset_name, values in (("market_excess", market_returns), ("portfolio_composite", composite)):
+        block_sensitivity[dataset_name] = {}
+        for length in (5, 10, 20, 40):
+            result = rolling_origin_var_evaluation(
+                values, folds=5, bootstrap_block_length=length
+            )
+            block_sensitivity[dataset_name][str(length)] = {
+                name: benchmark["exception_rate_block_bootstrap_95_percent_interval"]["interval_percent"]
+                for name, benchmark in result["aggregate_benchmarks"].items()
+            }
     report = {
         "independent_reference_check": {
             "series": "French Mkt-RF first 1,200 observations",
@@ -128,11 +139,12 @@ def main():
             "evaluation": summarized(composite),
         },
         "ewma_decay_sensitivity_market_excess": sensitivity,
+        "bootstrap_block_length_sensitivity": block_sensitivity,
         "limitations": [
             "The independent check compares a simple re-sorting reference to the production implementation on one fixed sample.",
             "The second portfolio dataset shares its provider with the French factor series; it adds a distinct portfolio construction, not an independent vendor.",
             "The equal-weighted composite is synthetic, daily rebalanced, and not directly investable.",
-            "Exception rates are descriptive; dependence-aware confidence intervals are not included.",
+            "Bootstrap intervals are exploratory and sensitive to block length; they are not calibrated coverage tests.",
         ],
     }
     out = ROOT / "work" / "var_validation_study.json"

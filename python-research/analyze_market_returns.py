@@ -617,12 +617,15 @@ def moving_block_bootstrap_proportion_interval(
 def rolling_origin_var_evaluation(
     returns: List[float], *, initial_training_fraction: float = 0.50,
     folds: int = 5, confidence_level: float = 0.95, ewma_decay: float = 0.94,
+    bootstrap_block_length: int = 20,
 ) -> dict:
     """Evaluate VaR models on sequential, non-overlapping forecast blocks."""
     if not 0.5 <= initial_training_fraction < 1.0:
         raise ValueError("initial_training_fraction must be in [0.5, 1)")
     if folds < 2:
         raise ValueError("folds must be at least 2")
+    if bootstrap_block_length < 2:
+        raise ValueError("bootstrap_block_length must be at least 2")
     if not 0.0 < confidence_level < 1.0:
         raise ValueError("confidence_level must be strictly between 0 and 1")
     if len(returns) < folds + 2 or not all(math.isfinite(value) for value in returns):
@@ -672,7 +675,7 @@ def rolling_origin_var_evaluation(
                 moving_block_bootstrap_proportion_interval(
                     [flag for fold_result in fold_results
                      for flag in fold_result["_exception_flags"][name]],
-                    block_length=min(20, evaluation_size),
+                    block_length=min(bootstrap_block_length, evaluation_size),
                     replications=1000, seed=20261209,
                 ),
             "christoffersen_independence": christoffersen_independence(
