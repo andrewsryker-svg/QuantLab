@@ -13,6 +13,7 @@ import json
 import math
 import random
 import statistics
+from statistics import NormalDist
 import zipfile
 from dataclasses import dataclass
 from datetime import date
@@ -128,6 +129,72 @@ def autocorrelation(values: List[float], lag: int) -> float:
     return numerator / denominator if denominator else float("nan")
 
 
+def chi_square_survival(value: float, degrees_of_freedom: int) -> float:
+    """Chi-square survival function for positive integer df (regularized gamma Q)."""
+    if value < 0.0 or degrees_of_freedom < 1:
+        raise ValueError("chi-square value must be nonnegative and df positive")
+    if value == 0.0:
+        return 1.0
+    a = degrees_of_freedom / 2.0
+    x = value / 2.0
+    log_factor = -x + a * math.log(x) - math.lgamma(a)
+    epsilon = 1e-14
+    tiny = 1e-300
+    if x < a + 1.0:
+        term = 1.0 / a
+        total = term
+        ap = a
+        for _ in range(10000):
+            ap += 1.0
+            term *= x / ap
+            total += term
+            if abs(term) <= abs(total) * epsilon:
+                break
+        p = total * math.exp(log_factor)
+        return min(1.0, max(0.0, 1.0 - p))
+
+    b = x + 1.0 - a
+    c = 1.0 / tiny
+    d = 1.0 / max(b, tiny)
+    h = d
+    for i in range(1, 10000):
+        an = -i * (i - a)
+        b += 2.0
+        d = an * d + b
+        if abs(d) < tiny:
+            d = tiny
+        c = b + an / c
+        if abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < epsilon:
+            break
+    return min(1.0, max(0.0, math.exp(log_factor) * h))
+
+
+def ljung_box(values: List[float], max_lag: int) -> dict:
+    """Ljung-Box portmanteau diagnostic with chi-square reference tail area."""
+    if max_lag < 1 or max_lag >= len(values):
+        raise ValueError("max_lag must be between 1 and sample length - 1")
+    n = len(values)
+    q_stat = n * (n + 2.0) * math.fsum(
+        autocorrelation(values, lag) ** 2 / (n - lag)
+        for lag in range(1, max_lag + 1)
+    )
+    p_value = chi_square_survival(q_stat, max_lag)
+    return {
+        "max_lag": max_lag,
+        "statistic": q_stat,
+        "degrees_of_freedom": max_lag,
+        "p_value_chi_square_approx": p_value if p_value > 0.0 else None,
+        "p_value_underflowed_to_zero": p_value == 0.0,
+        "null_hypothesis": "autocorrelations through max_lag are jointly zero",
+        "caveat": "Asymptotic reference; squared-return diagnostics are affected by heavy tails.",
+    }
+
+
 def correlation(left: List[float], right: List[float]) -> float:
     if len(left) != len(right) or len(left) < 2:
         raise ValueError("correlation requires equal-length series of at least two values")
@@ -187,6 +254,7 @@ def moving_block_bootstrap_volatility_interval(
     rng = random.Random(seed)
     sample_size = len(values)
     block_count = int(math.ceil(sample_size / float(block_length)))
+    bootstrap_size = block_count * block_length
     doubled = values + values[:block_length - 1]
     prefix_sum = [0.0]
     prefix_square_sum = [0.0]
@@ -198,10 +266,10 @@ def moving_block_bootstrap_volatility_interval(
     for _ in range(replications):
         total = 0.0
         total_squares = 0.0
-        remaining = sample_size
+        remaining = bootstrap_size
         for _ in range(block_count):
             start = rng.randrange(sample_size)
-            take = min(block_length, remaining)
+            take = block_length
             total += prefix_sum[start + take] - prefix_sum[start]
             total_squares += (
                 prefix_square_sum[start + take] - prefix_square_sum[start]
@@ -209,25 +277,26 @@ def moving_block_bootstrap_volatility_interval(
             remaining -= take
             if remaining == 0:
                 break
-        sample_mean = total / sample_size
+        sample_mean = total / bootstrap_size
         sample_variance = max(
             0.0,
-            (total_squares - sample_size * sample_mean * sample_mean)
-            / (sample_size - 1),
+            (total_squares - bootstrap_size * sample_mean * sample_mean)
+            / (bootstrap_size - 1),
         )
         estimates.append(math.sqrt(sample_variance) * math.sqrt(252.0) * 100.0)
 
     estimates.sort()
     return {
         "block_length_trading_days": block_length,
+        "bootstrap_observations_per_replication": bootstrap_size,
         "replications": replications,
         "seed": seed,
-        "confidence_level_percentile": 95,
+        "percentile_interval_level": 95,
         "annualized_volatility_percent_interval": [
             quantile(estimates, 0.025), quantile(estimates, 0.975)
         ],
         "interpretation": (
-            "Conditional descriptive interval from a circular moving-block bootstrap; "
+            "Conditional percentile interval from a circular moving-block bootstrap; "
             "sensitive to block length and sample representativeness."
         ),
     }
@@ -291,6 +360,9 @@ def analyze(observations: List[Observation]) -> dict:
             "acf_lag1_returns": autocorrelation(returns, 1),
             "acf_lag1_absolute_returns": autocorrelation(absolute, 1),
             "acf_lag1_squared_returns": autocorrelation(squared, 1),
+            "ljung_box_squared_returns_lag10": (
+                ljung_box(squared, min(10, len(squared) - 1))
+            ),
         },
         "factor_summaries": {
             "Mkt-RF": summarize_factor(returns),

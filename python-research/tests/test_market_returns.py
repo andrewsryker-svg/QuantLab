@@ -10,6 +10,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from analyze_market_returns import (
     analyze,
+    chi_square_survival,
+    ljung_box,
     moving_block_bootstrap_volatility_interval,
     parse_archive,
 )
@@ -54,6 +56,10 @@ class MarketReturnReaderTests(unittest.TestCase):
         self.assertEqual(
             report["market_volatility_block_bootstrap"]["replications"], 500
         )
+        self.assertEqual(
+            report["market_excess_return"]["ljung_box_squared_returns_lag10"]["max_lag"],
+            2,
+        )
 
     def test_block_bootstrap_is_reproducible_and_bounded(self) -> None:
         values = [0.01, -0.02, 0.005, 0.03, -0.01, 0.002] * 10
@@ -77,6 +83,16 @@ class MarketReturnReaderTests(unittest.TestCase):
             moving_block_bootstrap_volatility_interval(
                 [0.1, 0.2], block_length=2, replications=1, seed=1
             )
+
+    def test_chi_square_survival_known_values(self) -> None:
+        self.assertAlmostEqual(chi_square_survival(0.0, 3), 1.0)
+        self.assertAlmostEqual(chi_square_survival(3.841458820694, 1), 0.05, places=8)
+
+    def test_ljung_box_detects_constructed_serial_dependence(self) -> None:
+        values = [float(i % 5) for i in range(100)]
+        result = ljung_box(values, 5)
+        self.assertGreater(result["statistic"], 100.0)
+        self.assertLess(result["p_value_chi_square_approx"], 1e-10)
 
     def test_rejects_missing_value_sentinel(self) -> None:
         path = self.make_archive(

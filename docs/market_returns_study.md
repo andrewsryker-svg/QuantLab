@@ -29,6 +29,7 @@ Metrics are descriptive:
 - Linearly interpolated 1%, 5%, 50%, 95%, and 99% quantiles.
 - Mean of returns at or below the empirical 5th percentile.
 - Lag-one autocorrelation of returns, absolute returns, and squared returns.
+- Ljung–Box portmanteau statistic through lag 10 on squared returns, with an asymptotic chi-square reference tail probability.
 - Summary moments and the pairwise correlation matrix for `Mkt-RF`, `SMB`, and `HML`.
 - Rolling 21-observation sample volatility for `Mkt-RF`, annualized with `sqrt(252)`; report 10%, 50%, 90%, and 99% quantiles of that volatility series.
 - Calendar-decade groups with observation counts, date bounds, annualized volatility, excess kurtosis, tail quantiles, worst-5% mean, and absolute-return lag-one autocorrelation.
@@ -36,7 +37,9 @@ Metrics are descriptive:
 
 No stationarity claim, formal significance test, causal claim, strategy, or forecast is made. Autocorrelation of absolute or squared returns is a diagnostic for volatility clustering, not a standalone inferential test.
 
-The block bootstrap resamples circular contiguous blocks to retain some local serial dependence. Its interval is conditional on the observed sample, assumes that sample is representative of the process being summarized, and is sensitive to block length. It cannot account for unobserved future regimes and is not a formal structural-break test.
+The block bootstrap resamples circular contiguous blocks to retain some local serial dependence. Each replication concatenates complete 20-observation blocks; because 26,360 is divisible by 20, each replicate has exactly 26,360 observations. Its percentile interval is conditional on the observed sample, assumes that sample is representative of the process being summarized, and is sensitive to block length. It cannot account for unobserved future regimes and is not a forecast interval.
+
+The Ljung–Box test evaluates a joint zero-autocorrelation null through the selected lag. For squared returns it is commonly used as a volatility-dependence diagnostic. The chi-square p-value is asymptotic; extreme heavy tails can affect its calibration. A reported underflow means the probability is below the floating-point range, not literally zero. Treat it as evidence of dependence in this sample, not as proof of a model or of future predictability.
 
 ## Snapshot results
 
