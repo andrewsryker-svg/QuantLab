@@ -30,6 +30,8 @@ y_t = \alpha + \beta_M(MKT-RF)_t + \beta_S SMB_t + \beta_H HML_t + \beta_R RMW_t
 
 The engine minimizes the residual sum of squares using column-pivoted Householder QR. It does not solve the normal equations. A rank-deficient design, non-finite value, inconsistent dimensions, or a sample too small to estimate residual variance raises an error. By default, coefficient standard errors use the conventional covariance \(\hat\sigma^2(X'X)^{-1}\), where \(\hat\sigma^2=SSE/(n-k)\), computed from the QR factorization. Two-sided p-values use the Student-t distribution with \(n-k\) residual degrees of freedom. With an intercept, \(R^2=1-SSE/\sum_t(y_t-\bar y)^2\), and adjusted \(R^2=1-(1-R^2)(n-1)/(n-k)\).
 
+`OLSResult.covariance_matrix` is an immutable `p × p` tuple-of-tuples for the selected inference method. Its row and column order matches `OLSResult.estimates` exactly: intercept first when included, followed by predictors in `predictor_names` order. Entry `(i, j)` estimates covariance between coefficients `i` and `j`; diagonal `(i, i)` is the coefficient variance and equals that estimate's `standard_error ** 2` up to floating-point rounding. The off-diagonal entries describe estimated joint coefficient uncertainty. The matrix is computed in the original coefficient order after QR column pivoting is undone.
+
 ### Newey-West HAC inference
 
 Pass `covariance="hac"` to `ols` or `--covariance hac` to a runner. The covariance uses the Bartlett kernel and Newey-West weighting:
@@ -42,7 +44,7 @@ Pass `covariance="hac"` to `ols` or `--covariance hac` to a runner. The covarian
 \widehat{S}=\sum_{t=1}^n g_tg_t' + \sum_{\ell=1}^L\left(1-\frac{\ell}{L+1}\right)\sum_{t=\ell+1}^n\left(g_tg_{t-\ell}'+g_{t-\ell}g_t'\right).
 \]
 
-The implementation applies the common finite-sample multiplier \(n/(n-k)\) to \(\widehat S\) by default; set `hac_small_sample_correction=False` in `ols` to disable it. An explicit `hac_lags=L` uses lags 0 through L (lag zero is heteroskedasticity-robust without serial covariance terms). With no explicit lag, the Newey-West rule-of-thumb bandwidth is \(L=\lfloor4(n/100)^{2/9}\rfloor\), capped at \(n-1\). HAC standard errors use the same coefficient/score estimates as OLS, and t-statistics are coefficient divided by HAC standard error. HAC p-values use the two-sided asymptotic standard-normal reference; classical mode retains Student-t p-values. HAC is asymptotic and requires a suitable weak-dependence/stationarity approximation. It does not fix misspecification, endogeneity, structural breaks, or small-sample inference.
+The implementation applies the common finite-sample multiplier \(n/(n-k)\) to \(\widehat S\) by default; set `hac_small_sample_correction=False` in `ols` to disable it. An explicit `hac_lags=L` uses lags 0 through L (lag zero is heteroskedasticity-robust without serial covariance terms). With no explicit lag, the Newey-West rule-of-thumb bandwidth is \(L=\lfloor4(n/100)^{2/9}\rfloor\), capped at \(n-1\). HAC standard errors use the same coefficient/score estimates as OLS, and t-statistics are coefficient divided by HAC standard error. HAC p-values use the two-sided asymptotic standard-normal reference; classical mode retains Student-t p-values. HAC is asymptotic and requires a suitable weak-dependence/stationarity approximation. It does not fix misspecification, endogeneity, structural breaks, or small-sample inference. `OLSResult.covariance_matrix` returns the full sandwich covariance \(B\widehat S B\) in either mode; HAC changes the estimated coefficient uncertainty, not the OLS coefficient estimates.
 
 The intercept is alpha; factor coefficients are estimated loadings (betas). A p-value tests a zero coefficient under the selected covariance and reference-distribution assumptions. A small p-value is not evidence of causality, a profitable strategy, or a reliable future return. If a p-value is too small for IEEE double precision, the report marks it as numerically underflowed rather than presenting the displayed zero as exact.
 
@@ -130,7 +132,13 @@ python3 -m pip install --target /tmp/quantlab-statsmodels statsmodels==0.14.4
 PYTHONPATH=/tmp/quantlab-statsmodels python3 -m unittest discover -s python-research/tests -v
 ```
 
-The default standard-library-only suite skips the SciPy and Statsmodels comparisons when those packages are not installed. The Statsmodels-enabled suite was run successfully for this milestone.
+The default standard-library-only suite skips the SciPy and Statsmodels comparisons when those packages are not installed. The expanded HAC reference test compares the complete coefficient covariance matrix, coefficient estimates, standard errors, z statistics, and p-values for heteroskedastic, serially correlated, and combined synthetic samples. It uses Statsmodels' Bartlett HAC estimator, explicit maximum lags, the same `n/(n-k)` correction setting, and `use_t=False` to match the engine's asymptotic normal p-values. Run the focused factor tests with:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s python-research/tests -p 'test_factor_regression.py' -v
+```
+
+For the covariance-matrix expansion verification run, NumPy and Statsmodels were not installed. Installing `statsmodels==0.14.4` from the configured package index failed because the package index was unreachable from this environment. Therefore the new full-matrix independent comparison was explicitly skipped and remains incomplete here. Previously recorded Statsmodels comparisons above predate the exposed covariance matrix and do not verify this new result field.
 
 ## Snapshot experiment and interpretation
 

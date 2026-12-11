@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import random
 import sys
 import tempfile
 import unittest
@@ -22,7 +23,89 @@ from factor_regression import (
 from factor_universe import compare_25_portfolios
 
 
+def _synthetic_factor_sample(error_process, observations=420):
+    """Deterministic seeded sample with known factor loadings and error structure."""
+    rng = random.Random(13579)
+    x = [
+        [math.sin(i * 0.117) + 0.3 * math.cos(i * 0.031),
+         math.cos(i * 0.071) + 0.2 * math.sin(i * 0.017)]
+        for i in range(observations)
+    ]
+    errors = []
+    previous = 0.0
+    for i in range(observations):
+        scale = 0.002 if i < observations // 2 else 0.025
+        shock = rng.gauss(0.0, 1.0)
+        if error_process == "heteroskedastic":
+            error = scale * shock
+        elif error_process == "serial":
+            error = 0.75 * previous + 0.006 * shock
+        elif error_process == "combined":
+            error = 0.72 * previous + scale * shock
+        else:
+            raise ValueError("unknown synthetic error process")
+        errors.append(error)
+        previous = error
+    y = [0.002 + 0.75 * row[0] - 0.30 * row[1] + error
+         for row, error in zip(x, errors)]
+    return x, y
+
+
+def _symmetric_eigenvalues(matrix):
+    """Jacobi eigenvalue iteration for the tiny symmetric test matrices."""
+    work = [list(row) for row in matrix]
+    dimension = len(work)
+    scale = max((abs(value) for row in work for value in row), default=0.0)
+    if scale == 0.0:
+        return [0.0] * dimension
+    for _ in range(50 * dimension * dimension):
+        p, q = max(
+            ((i, j) for i in range(dimension) for j in range(i + 1, dimension)),
+            key=lambda pair: abs(work[pair[0]][pair[1]]),
+            default=(0, 0),
+        )
+        apq = work[p][q] if p != q else 0.0
+        if abs(apq) <= 1e-14 * scale:
+            break
+        app = work[p][p]
+        aqq = work[q][q]
+        tau = (aqq - app) / (2.0 * apq)
+        sign = 1.0 if tau >= 0.0 else -1.0
+        tangent = sign / (abs(tau) + math.sqrt(1.0 + tau * tau))
+        cosine = 1.0 / math.sqrt(1.0 + tangent * tangent)
+        sine = tangent * cosine
+        for k in range(dimension):
+            if k in (p, q):
+                continue
+            akp = work[k][p]
+            akq = work[k][q]
+            work[k][p] = work[p][k] = cosine * akp - sine * akq
+            work[k][q] = work[q][k] = sine * akp + cosine * akq
+        work[p][p] = app - tangent * apq
+        work[q][q] = aqq + tangent * apq
+        work[p][q] = work[q][p] = 0.0
+    return [work[i][i] for i in range(dimension)]
+
+
 class OLSFoundationTests(unittest.TestCase):
+    def _assert_covariance_matrix_properties(self, result):
+        matrix = result.covariance_matrix
+        count = len(result.estimates)
+        self.assertIsInstance(matrix, tuple)
+        self.assertEqual(len(matrix), count)
+        self.assertTrue(all(isinstance(row, tuple) and len(row) == count for row in matrix))
+        self.assertTrue(all(math.isfinite(value) for row in matrix for value in row))
+        scale = max(abs(value) for row in matrix for value in row)
+        tolerance = max(scale * 1e-10, 1e-18)
+        for i, estimate in enumerate(result.estimates):
+            self.assertAlmostEqual(matrix[i][i], estimate.standard_error ** 2,
+                                   delta=tolerance)
+            for j in range(count):
+                self.assertAlmostEqual(matrix[i][j], matrix[j][i],
+                                       delta=max(scale * 1e-12, 1e-18))
+        eigenvalues = _symmetric_eigenvalues(matrix)
+        self.assertGreaterEqual(min(eigenvalues), -max(scale * 1e-10, 1e-18))
+
     def test_recovers_known_multi_factor_coefficients_and_residuals(self):
         x = [[float(i), float((i * 7) % 5)] for i in range(20)]
         noise = [0.0 for _ in range(20)]
@@ -48,12 +131,37 @@ class OLSFoundationTests(unittest.TestCase):
             self.assertAlmostEqual(estimate.p_value, 2.0 * math.atan(1.0 / abs(t_value)) / math.pi, places=13)
         self.assertAlmostEqual(result.r_squared, 0.25)
         self.assertAlmostEqual(result.adjusted_r_squared, -0.5)
+        expected_covariance = ((1.25, -0.75), (-0.75, 0.75))
+        for actual_row, expected_row in zip(result.covariance_matrix, expected_covariance):
+            for actual_value, expected_value in zip(actual_row, expected_row):
+                self.assertAlmostEqual(actual_value, expected_value, places=13)
+        self._assert_covariance_matrix_properties(result)
+
+    def test_covariance_matrix_tracks_original_order_after_qr_pivoting(self):
+        x = [[-2.0, -1.0], [-1.0, 0.0], [0.0, 1.0],
+             [1.0, 0.0], [2.0, 1.0]]
+        y = [1.0, 2.0, 0.0, 3.0, -1.0]
+        result = ols(y, x, predictor_names=("wide", "narrow"))
+        self.assertEqual([item.name for item in result.estimates],
+                         ["intercept", "wide", "narrow"])
+        inverse_design_crossproduct = (
+            (14.0 / 60.0, 4.0 / 60.0, -10.0 / 60.0),
+            (4.0 / 60.0, 14.0 / 60.0, -20.0 / 60.0),
+            (-10.0 / 60.0, -20.0 / 60.0, 50.0 / 60.0),
+        )
+        sigma_squared = result.sum_squared_residuals / result.residual_degrees_of_freedom
+        for i, row in enumerate(inverse_design_crossproduct):
+            for j, expected in enumerate(row):
+                self.assertAlmostEqual(result.covariance_matrix[i][j],
+                                       sigma_squared * expected, places=13)
+        self._assert_covariance_matrix_properties(result)
 
     def test_intercept_can_be_disabled(self):
         result = ols([2.0, 4.0, 6.0, 8.0], [[1.0], [2.0], [3.0], [4.0]], include_intercept=False)
         self.assertEqual(len(result.estimates), 1)
         self.assertAlmostEqual(result.estimates[0].value, 2.0)
         self.assertAlmostEqual(result.r_squared, 1.0)
+        self._assert_covariance_matrix_properties(result)
 
     def test_rank_deficiency_and_bad_inputs_are_rejected(self):
         with self.assertRaises(RankDeficientError):
@@ -101,6 +209,53 @@ class OLSFoundationTests(unittest.TestCase):
             self.assertAlmostEqual(estimate.t_statistic, reference_t[i], places=9)
             self.assertAlmostEqual(estimate.p_value, reference_p[i], delta=max(1e-13, reference_p[i] * 1e-9))
 
+    def test_synthetic_heteroskedastic_and_serial_errors_exercise_hac(self):
+        for error_process in ("heteroskedastic", "serial", "combined"):
+            with self.subTest(error_process=error_process):
+                x, y = _synthetic_factor_sample(error_process)
+                classical = ols(y, x, predictor_names=("factor_a", "factor_b"))
+                hac = ols(y, x, predictor_names=("factor_a", "factor_b"),
+                          covariance="hac", hac_lags=5)
+                self._assert_covariance_matrix_properties(classical)
+                self._assert_covariance_matrix_properties(hac)
+                for fit in (classical, hac):
+                    self.assertAlmostEqual(fit.estimates[0].value, 0.002, delta=0.01)
+                    self.assertAlmostEqual(fit.estimates[1].value, 0.75, delta=0.01)
+                    self.assertAlmostEqual(fit.estimates[2].value, -0.30, delta=0.01)
+                self.assertEqual(
+                    tuple(item.value for item in classical.estimates),
+                    tuple(item.value for item in hac.estimates),
+                )
+                relative_se_changes = [
+                    abs(hac_item.standard_error / classical_item.standard_error - 1.0)
+                    for classical_item, hac_item in zip(classical.estimates, hac.estimates)
+                ]
+                self.assertGreater(max(relative_se_changes), 0.05)
+                for estimate in hac.estimates:
+                    self.assertAlmostEqual(
+                        estimate.p_value,
+                        math.erfc(abs(estimate.t_statistic) / math.sqrt(2.0)),
+                        places=14,
+                    )
+
+    def test_hac_covariance_changes_with_lag_without_assuming_direction(self):
+        for error_process in ("serial", "combined"):
+            with self.subTest(error_process=error_process):
+                x, y = _synthetic_factor_sample(error_process)
+                fits = [
+                    ols(y, x, predictor_names=("factor_a", "factor_b"),
+                        covariance="hac", hac_lags=lag)
+                    for lag in (0, 1, 5)
+                ]
+                for fit in fits:
+                    self._assert_covariance_matrix_properties(fit)
+                max_difference = max(
+                    abs(fits[0].covariance_matrix[i][j] - fits[2].covariance_matrix[i][j])
+                    for i in range(len(fits[0].estimates))
+                    for j in range(len(fits[0].estimates))
+                )
+                self.assertGreater(max_difference, 1e-10)
+
     def test_hac_lag_selection_and_validation(self):
         self.assertEqual(automatic_hac_lags(100), 4)
         self.assertEqual(automatic_hac_lags(10), 2)
@@ -128,28 +283,45 @@ class OLSFoundationTests(unittest.TestCase):
             ols([1.0, 2.0, 3.0, 4.0], [[1.0, 2.0], [2.0, 4.0], [3.0, 6.0], [4.0, 8.0]],
                 covariance="hac", hac_lags=1)
 
-    def test_hac_covariance_matches_optional_statsmodels_reference(self):
+    def test_hac_full_covariance_matches_optional_statsmodels_reference(self):
         try:
             import numpy as np
             import statsmodels.api as sm
-        except ImportError:
-            self.skipTest("optional independent HAC reference requires NumPy and Statsmodels")
-        x = np.array([[math.sin(i * 0.19), math.cos(i * 0.043)] for i in range(240)])
-        errors = [0.0]
-        for i in range(1, len(x)):
-            errors.append(0.62 * errors[-1] + 0.003 * math.sin(i * 0.71))
-        y = 0.001 + x @ np.array([0.85, -0.25]) + np.asarray(errors)
-        design = np.column_stack((np.ones(len(x)), x))
-        reference = sm.OLS(y, design).fit(cov_type="HAC", cov_kwds={"maxlags": 5, "use_correction": True})
-        actual = ols(y.tolist(), x.tolist(), predictor_names=("x1", "x2"), covariance="hac", hac_lags=5)
-        for i, estimate in enumerate(actual.estimates):
-            self.assertAlmostEqual(estimate.value, reference.params[i], places=11)
-            self.assertAlmostEqual(estimate.standard_error, reference.bse[i], places=11)
-            self.assertAlmostEqual(estimate.t_statistic, reference.tvalues[i], places=9)
-            self.assertAlmostEqual(estimate.p_value, reference.pvalues[i], places=10)
-        self.assertEqual(actual.inference_reference, "asymptotic normal")
-        self.assertEqual(actual.covariance_type, "hac")
-        self.assertEqual(actual.hac_lags, 5)
+        except ImportError as error:
+            self.skipTest(
+                "independent HAC validation requires NumPy and Statsmodels; "
+                "install statsmodels==0.14.4 to run this comparison: %s" % error
+            )
+        for error_process in ("heteroskedastic", "serial", "combined"):
+            x, y = _synthetic_factor_sample(error_process)
+            design = np.column_stack((np.ones(len(x)), np.asarray(x, dtype=float)))
+            dependent = np.asarray(y, dtype=float)
+            for lag in (0, 1, 5):
+                for correction in (False, True):
+                    with self.subTest(error_process=error_process, lag=lag,
+                                      correction=correction):
+                        reference = sm.OLS(dependent, design).fit(
+                            cov_type="HAC",
+                            cov_kwds={"maxlags": lag, "use_correction": correction},
+                            use_t=False,
+                        )
+                        actual = ols(
+                            y, x, predictor_names=("factor_a", "factor_b"),
+                            covariance="hac", hac_lags=lag,
+                            hac_small_sample_correction=correction,
+                        )
+                        reference_covariance = reference.cov_params()
+                        np.testing.assert_allclose(
+                            np.asarray(actual.covariance_matrix), reference_covariance,
+                            rtol=1e-10, atol=1e-14,
+                        )
+                        for i, estimate in enumerate(actual.estimates):
+                            self.assertAlmostEqual(estimate.value, reference.params[i], places=11)
+                            self.assertAlmostEqual(estimate.standard_error, reference.bse[i], places=11)
+                            self.assertAlmostEqual(estimate.t_statistic, reference.tvalues[i], places=9)
+                            self.assertAlmostEqual(estimate.p_value, reference.pvalues[i], places=10)
+                        self.assertEqual(actual.inference_reference, "asymptotic normal")
+                        self.assertEqual(actual.hac_lags, lag)
 
     def test_hac_small_sample_correction_scales_covariance(self):
         x = [[float(i % 7)] for i in range(40)]

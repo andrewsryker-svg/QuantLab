@@ -31,6 +31,12 @@ class Estimate:
 
 @dataclass(frozen=True)
 class OLSResult:
+    """OLS output; covariance_matrix follows the ordering in ``estimates``.
+
+    The matrix is the estimated covariance of the coefficient vector. Its
+    diagonal entries are the squared coefficient standard errors.
+    """
+
     estimates: Tuple[Estimate, ...]
     fitted_values: Tuple[float, ...]
     residuals: Tuple[float, ...]
@@ -44,6 +50,7 @@ class OLSResult:
     hac_lags: Optional[int] = None
     hac_small_sample_correction: bool = False
     inference_reference: str = "Student-t"
+    covariance_matrix: Tuple[Tuple[float, ...], ...] = ()
 
 
 def _beta_fraction(a: float, b: float, x: float) -> float:
@@ -274,7 +281,8 @@ def ols(
     return OLSResult(tuple(estimates), tuple(fitted), tuple(residuals), r_squared, adjusted,
                      n, dof, math.sqrt(sigma2), sse, covariance, selected_hac_lags,
                      hac_small_sample_correction if covariance == "hac" else False,
-                     inference_reference)
+                     inference_reference,
+                     tuple(tuple(value for value in row) for row in covariance_matrix))
 
 
 @dataclass(frozen=True)
