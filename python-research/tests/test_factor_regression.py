@@ -13,7 +13,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from factor_regression import (
     RankDeficientError,
+    align_portfolio_panel,
     align_portfolio_returns,
+    DailyFactorObservation,
     automatic_hac_lags,
     chronological_holdout,
     ols,
@@ -49,6 +51,24 @@ def _synthetic_factor_sample(error_process, observations=420):
     y = [0.002 + 0.75 * row[0] - 0.30 * row[1] + error
          for row, error in zip(x, errors)]
     return x, y
+
+
+def _rolling_factor_panel(observations=64, change_at=None):
+    """Exact five-factor panel with stable or one-time-shifted loadings."""
+    days = [date.fromordinal(date(2020, 1, 1).toordinal() + i)
+            for i in range(observations)]
+    factors = [
+        [math.sin(i * 0.137), math.cos(i * 0.173),
+         math.sin(i * 0.071 + 0.4), math.cos(i * 0.113 + 0.2),
+         math.sin(i * 0.037) + 0.3 * math.cos(i * 0.053)]
+        for i in range(observations)
+    ]
+    y = []
+    for i, row in enumerate(factors):
+        market_beta = 0.65 if change_at is None or i < change_at else 1.25
+        y.append(0.003 + market_beta * row[0] - 0.22 * row[1]
+                 + 0.14 * row[2] + 0.31 * row[3] - 0.12 * row[4])
+    return days, y, factors
 
 
 def _symmetric_eigenvalues(matrix):
@@ -391,12 +411,147 @@ class FactorPipelineTests(unittest.TestCase):
         changed[8] += 500.0
         changed[9] -= 500.0
         second = rolling_window_analysis(days, changed, x, window=8, predictor_names=("MKT-RF",), step=2)
-        self.assertEqual(first["records"][0]["training_end"], days[7])
-        self.assertEqual(first["records"][0]["forecast_date"], days[8])
-        self.assertEqual(first["records"][0]["prediction"], second["records"][0]["prediction"])
+        first_record = first["records"][0]
+        second_record = second["records"][0]
+        self.assertEqual(first_record["training_start"], days[0])
+        self.assertEqual(first_record["training_end"], days[7])
+        self.assertEqual(first_record["window_start"], days[0])
+        self.assertEqual(first_record["window_end"], days[7])
+        self.assertEqual(first_record["forecast_date"], days[8])
+        self.assertEqual(first_record["observations"], 8)
+        self.assertEqual(first_record["prediction"], second_record["prediction"])
+        self.assertEqual(first_record["estimates"], second_record["estimates"])
+        self.assertNotEqual(first_record["actual"], second_record["actual"])
         self.assertEqual(first["forecast_count"], 6)
-        self.assertGreater(first["coefficient_stability"]["MKT-RF"]["sample_standard_deviation"], 0.0)
-        self.assertIn("sign_changes", first["coefficient_stability"]["MKT-RF"])
+        self.assertEqual(first, rolling_window_analysis(
+            days, y, x, window=8, predictor_names=("MKT-RF",), step=2
+        ))
+        stability = first["coefficient_stability"]["MKT-RF"]
+        self.assertGreater(stability["sample_standard_deviation"], 0.0)
+        self.assertEqual(stability["first_estimate"], first_record["estimates"][1].value)
+        self.assertEqual(stability["last_estimate"], first["records"][-1]["estimates"][1].value)
+        self.assertAlmostEqual(stability["net_change"],
+                               stability["last_estimate"] - stability["first_estimate"])
+        self.assertIn("sign_changes", stability)
+
+    def test_constant_exposures_are_stable_and_capm_ff3_ff5_shapes_are_correct(self):
+        days, y, factors = _rolling_factor_panel()
+        names = ("MKT-RF", "SMB", "HML", "RMW", "CMA")
+        expected_coefficients = (0.003, 0.65, -0.22, 0.14, 0.31, -0.12)
+        for model, count in (("CAPM", 1), ("FF3", 3), ("FF5", 5)):
+            with self.subTest(model=model):
+                result = rolling_window_analysis(
+                    days, y, [row[:count] for row in factors], window=16,
+                    predictor_names=names[:count], step=8,
+                )
+                self.assertGreater(result["forecast_count"], 0)
+                expected_names = ["intercept"] + list(names[:count])
+                for record in result["records"]:
+                    self.assertEqual([estimate.name for estimate in record["estimates"]],
+                                     expected_names)
+                    self.assertEqual(len(record["estimates"]), count + 1)
+                    self.assertEqual(record["observations"], 16)
+                    self.assertTrue(math.isfinite(record["r_squared"]))
+                    self.assertTrue(math.isfinite(record["adjusted_r_squared"]))
+                    if model == "FF5":
+                        self.assertAlmostEqual(record["r_squared"], 1.0, places=11)
+                    for estimate in record["estimates"]:
+                        self.assertTrue(math.isfinite(estimate.value))
+                        self.assertTrue(math.isfinite(estimate.standard_error))
+                        self.assertTrue(math.isfinite(estimate.t_statistic))
+                        self.assertTrue(math.isfinite(estimate.p_value))
+                if model == "FF5":
+                    stability = result["coefficient_stability"]
+                    for index, name in enumerate(("intercept",) + names):
+                        self.assertAlmostEqual(stability[name]["mean"],
+                                               expected_coefficients[index], places=10)
+                        self.assertAlmostEqual(stability[name]["sample_standard_deviation"],
+                                               0.0, delta=1e-10)
+                        self.assertAlmostEqual(stability[name]["net_change"],
+                                               0.0, delta=1e-10)
+
+    def test_exposure_change_halfway_appears_in_late_rolling_windows(self):
+        days, y, factors = _rolling_factor_panel(observations=60, change_at=30)
+        result = rolling_window_analysis(
+            days, y, factors, window=15,
+            predictor_names=("MKT-RF", "SMB", "HML", "RMW", "CMA"), step=5,
+        )
+        records = result["records"]
+        self.assertEqual(records[0]["window_start"], days[0])
+        self.assertEqual(records[0]["window_end"], days[14])
+        self.assertEqual(records[0]["forecast_date"], days[15])
+        self.assertEqual(records[-1]["window_start"], days[40])
+        self.assertEqual(records[-1]["window_end"], days[54])
+        self.assertAlmostEqual(records[0]["estimates"][1].value, 0.65, places=10)
+        self.assertAlmostEqual(records[-1]["estimates"][1].value, 1.25, places=10)
+        stability = result["coefficient_stability"]["MKT-RF"]
+        self.assertAlmostEqual(stability["first_estimate"], 0.65, places=10)
+        self.assertAlmostEqual(stability["last_estimate"], 1.25, places=10)
+        self.assertAlmostEqual(stability["net_change"], 0.60, places=10)
+
+    def test_rolling_classical_and_hac_inference_share_coefficients(self):
+        x, y = _synthetic_factor_sample("combined", observations=180)
+        days = [date.fromordinal(date(2021, 1, 1).toordinal() + i)
+                for i in range(len(y))]
+        names = ("factor_a", "factor_b")
+        classical = rolling_window_analysis(
+            days, y, x, window=80, predictor_names=names, step=40,
+        )
+        hac = rolling_window_analysis(
+            days, y, x, window=80, predictor_names=names, step=40,
+            covariance="hac", hac_lags=5,
+        )
+        self.assertEqual(classical["records"][0]["covariance_type"], "classical")
+        self.assertEqual(hac["records"][0]["covariance_type"], "hac")
+        self.assertEqual(hac["records"][0]["hac_lags"], 5)
+        for classic_estimate, hac_estimate in zip(
+                classical["records"][0]["estimates"], hac["records"][0]["estimates"]):
+            self.assertEqual(classic_estimate.value, hac_estimate.value)
+        self.assertGreater(max(
+            abs(classic.standard_error - robust.standard_error)
+            for classic, robust in zip(classical["records"][0]["estimates"],
+                                       hac["records"][0]["estimates"])
+        ), 1e-10)
+
+    def test_date_alignment_inner_joins_and_subtracts_matching_risk_free_rate(self):
+        days = [date(2024, 1, day) for day in (2, 3, 4, 5, 6)]
+        factor_days = (days[0], days[1], days[3], days[4])
+        factors = [
+            DailyFactorObservation(day, 0.01 * index, 0.002, -0.003,
+                                  0.004, -0.005, 0.001 * (index + 1))
+            for index, day in enumerate(factor_days)
+        ]
+        portfolio_days = (days[0], days[1], days[2], days[4])
+        portfolio_rows = [(day, [0.02 + index / 100.0] * 25)
+                          for index, day in enumerate(portfolio_days)]
+        aligned_days, returns, x = align_portfolio_panel(portfolio_rows, factors)
+        self.assertEqual(aligned_days, [days[0], days[1], days[4]])
+        for actual, expected in zip([row[0] for row in returns], [0.019, 0.028, 0.046]):
+            self.assertAlmostEqual(actual, expected, places=14)
+        self.assertEqual(x[1], [0.01, 0.002, -0.003, 0.004, -0.005])
+        with self.assertRaisesRegex(ValueError, "portfolio dates"):
+            align_portfolio_panel(list(reversed(portfolio_rows)), factors)
+        with self.assertRaisesRegex(ValueError, "factor dates"):
+            align_portfolio_panel(portfolio_rows, list(reversed(factors)))
+        with self.assertRaisesRegex(ValueError, "strictly increasing"):
+            align_portfolio_panel(portfolio_rows, factors + [factors[-1]])
+
+    def test_rolling_hac_lags_must_fit_each_window(self):
+        days, y, x = _rolling_factor_panel(observations=32)
+        names = ("MKT-RF", "SMB", "HML")
+        for invalid_lags in (-1, 16, True):
+            with self.subTest(hac_lags=invalid_lags):
+                with self.assertRaisesRegex(ValueError, "hac_lags"):
+                    rolling_window_analysis(
+                        days, y, [row[:3] for row in x], window=16,
+                        predictor_names=names, covariance="hac",
+                        hac_lags=invalid_lags,
+                    )
+        with self.assertRaisesRegex(ValueError, "requires covariance"):
+            rolling_window_analysis(
+                days, y, [row[:3] for row in x], window=16,
+                predictor_names=names, hac_lags=2,
+            )
 
     def test_rolling_window_rejects_bad_shapes_windows_dates_and_missing_data(self):
         days = [date(2024, 1, i + 1) for i in range(8)]
@@ -404,8 +559,14 @@ class FactorPipelineTests(unittest.TestCase):
         y = [0.1 * i for i in range(8)]
         with self.assertRaisesRegex(ValueError, "window"):
             rolling_window_analysis(days, y, x, window=2, predictor_names=("x",))
+        with self.assertRaisesRegex(ValueError, "window must be an integer"):
+            rolling_window_analysis(days, y, x, window=True, predictor_names=("x",))
+        with self.assertRaisesRegex(ValueError, "shorter than"):
+            rolling_window_analysis(days, y, x, window=len(days), predictor_names=("x",))
         with self.assertRaisesRegex(ValueError, "positive integer"):
             rolling_window_analysis(days, y, x, window=4, predictor_names=("x",), step=0)
+        with self.assertRaisesRegex(ValueError, "positive integer"):
+            rolling_window_analysis(days, y, x, window=4, predictor_names=("x",), step=True)
         with self.assertRaisesRegex(ValueError, "same number"):
             rolling_window_analysis(days[:-1], y, x, window=4, predictor_names=("x",))
         with self.assertRaisesRegex(ValueError, "strictly increasing"):

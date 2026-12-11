@@ -86,17 +86,31 @@ python3 python-research/run_factor_models.py --factor-set ff5 --portfolio 24 --c
 
 The default holdout is a chronological 70/30 split. Coefficients are fit on the first 70% only and held fixed for the final 30%. Holdout RMSE is the square root of mean squared prediction error. Holdout R-squared compares prediction SSE with a baseline that predicts the training-period mean for every test observation. No random shuffle or test-period refitting is used. Reports include full-sample fit, coefficient standard errors and p-values, residual Durbin-Watson and Ljung-Box diagnostics, and train/test dates and scores.
 
-### Rolling coefficient stability
+### Rolling factor regression
 
-Use `--rolling-window` and `--rolling-step` on `run_factor_models.py` to estimate time-varying intercepts and factor loadings for the selected portfolio. For the forecast at date \(t\), the fit uses exactly the preceding `window` matched trading observations, ending at \(t-1\); the forecast date is excluded. `step` spaces forecast dates but does not thin the estimation rows. Each record contains the training range, forecast date, coefficient estimates, and next-date prediction. Summary stability statistics are mean, sample standard deviation, range, and nonzero sign changes of the rolling estimates. They describe movement; they are not formal tests for a structural break.
+`rolling_window_analysis(days, y, x, ...)` reuses the same OLS and HAC engine for a sequence of fixed-length, trailing regressions. Its inputs must already be date-aligned: `days` are strictly increasing matched dates, `y` is the portfolio excess-return series, and rows of `x` contain the selected factors in the same order. The existing `run_factor_models.py` workflow performs this alignment and excess-return construction before invoking the rolling engine.
 
-Example using five years of daily observations and a one-year forecast step:
+For a forecast/evaluation index `t`, each fit uses exactly the preceding `window` matched observations, `[t-window, t)`. The fitted window ends on `days[t-1]`; `days[t]` is excluded and is used only for the existing next-observation prediction/error metrics. `step` selects evaluation dates and does not reduce the observations in any fit. Each output record includes `window_start`, `window_end`, the compatibility fields `training_start` and `training_end`, `forecast_date`, the observation count, R-squared, adjusted R-squared, inference settings, and the complete named coefficient estimates. Each estimate contains alpha or factor coefficient, standard error, statistic, and p-value. `--output` writes the structured results as JSON under the report's `rolling_window` key.
+
+The `window` is measured in matched observations, not calendar days. It must be at least the number of fitted coefficients plus one residual degree of freedom (for example, at least seven rows for FF5 with an intercept), and shorter than the sample so a later evaluation observation exists. A larger window usually produces smoother, slower-moving estimates; a smaller window responds more quickly but uses fewer observations per regression and can make estimates noisier. The choice should be set before evaluating the sample and reported with results.
+
+Date alignment uses an inner join: dates present in only one input are omitted, never imputed or forward-filled. Both input date sequences must be strictly increasing and unique. Matched rows with malformed or non-finite values are rejected. Thus a missing trading date shortens the matched panel; it does not create a synthetic observation. The generic rolling API also rejects unequal array lengths, non-increasing dates, non-finite values, invalid steps/windows, and HAC lag values that are not smaller than the per-window observation count.
+
+Pass `covariance="classical"` or `--covariance classical` for conventional per-window OLS inference, or choose HAC with `--covariance hac`. An explicit `--hac-lags L` applies that maximum lag within every window and requires `0 <= L < window`; if omitted, the existing Newey-West rule of thumb selects the lag from the fixed window length. These choices change standard errors, statistics, and p-values, not the OLS coefficient estimates. Classical inference assumes independent, homoskedastic errors; HAC uses the documented Bartlett kernel, correction, and asymptotic normal reference in [Newey-West HAC inference](#newey-west-hac-inference).
+
+The coefficient stability summary reports mean, sample standard deviation, minimum, maximum, first estimate, last estimate, net change (last minus first), range, and sign changes for each coefficient. These are descriptive summaries of the estimated coefficient path, not forecasts of future factor exposures or formal structural-break tests. Adjacent windows overlap and their estimates are dependent; the summary does not provide a confidence interval for the path or adjust for repeated comparisons.
+
+Example: five-year daily windows, approximately one-year spacing, FF5 with HAC inference and five lags:
 
 ```bash
-python3 python-research/run_factor_models.py --factor-set ff5 --portfolio 24 --rolling-window 1260 --rolling-step 252 --output work/ff5_rolling_big_high.json
+python3 python-research/run_factor_models.py \
+  --factor-set ff5 --portfolio 24 \
+  --rolling-window 1260 --rolling-step 252 \
+  --covariance hac --hac-lags 5 \
+  --output work/ff5_rolling_big_high.json
 ```
 
-The sample rolling output in `work/quantlab_rolling_ff5.json` was generated for the same Big/High portfolio using a 1,260-observation window and 250-observation step. It contains 59 forecasts. CAPM, FF3, and FF5 market-loading sample standard deviations were 0.1908, 0.0842, and 0.0751 across those windows. These are descriptive coefficient-path variations and depend on window and step choices; they are not formal stability tests.
+The FF3 mode emits rolling CAPM and FF3 models; FF5 mode emits CAPM, FF3, and FF5. The historical sample in `work/quantlab_rolling_ff5.json` is a descriptive example, not evidence that past factor exposures predict future exposures or returns.
 
 ### All 25 portfolios
 

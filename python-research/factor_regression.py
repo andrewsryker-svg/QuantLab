@@ -345,19 +345,54 @@ def align_portfolio_returns(portfolio_rows, factor_rows) -> Tuple[List[date], Li
 
 
 def align_portfolio_panel(portfolio_rows, factor_rows) -> Tuple[List[date], List[List[float]], List[List[float]]]:
-    """Inner-join the 25-portfolio panel to daily factors and subtract RF."""
-    factors: Dict[date, DailyFactorObservation] = {row.day: row for row in factor_rows}
+    """Inner-join chronologically dated 25-portfolio rows to factors.
+
+    Dates absent from either input are omitted (no imputation). A matched row
+    with malformed or non-finite values is rejected. Portfolio returns are
+    converted to excess returns by subtracting the matched date's RF.
+    """
+    factor_values_by_day: Dict[date, List[float]] = {}
+    previous_factor_day = None
+    for factor in factor_rows:
+        day = getattr(factor, "day", None)
+        if not isinstance(day, date):
+            raise ValueError("factor rows must have a date-valued day field")
+        if previous_factor_day is not None and day <= previous_factor_day:
+            raise ValueError("factor dates must be strictly increasing and unique")
+        try:
+            factor_values = [
+                float(factor.market_excess), float(factor.smb), float(factor.hml),
+                float(getattr(factor, "rmw", 0.0)), float(getattr(factor, "cma", 0.0)),
+                float(factor.risk_free),
+            ]
+        except (AttributeError, TypeError, ValueError) as error:
+            raise ValueError("factor rows must contain numeric factor and risk-free values") from error
+        if not all(math.isfinite(value) for value in factor_values):
+            raise ValueError("factor rows must contain finite values")
+        factor_values_by_day[day] = factor_values
+        previous_factor_day = day
+
     aligned_days, returns, x = [], [], []
+    previous_portfolio_day = None
     for day, portfolios in portfolio_rows:
-        factor = factors.get(day)
-        if factor is None:
-            continue
-        if len(portfolios) != 25 or not all(math.isfinite(v) for v in portfolios):
+        if not isinstance(day, date):
+            raise ValueError("portfolio rows must have date-valued dates")
+        if previous_portfolio_day is not None and day <= previous_portfolio_day:
+            raise ValueError("portfolio dates must be strictly increasing and unique")
+        previous_portfolio_day = day
+        try:
+            portfolio_values = [float(value) for value in portfolios]
+        except (TypeError, ValueError) as error:
+            raise ValueError("portfolio rows must contain numeric returns") from error
+        if len(portfolio_values) != 25 or not all(math.isfinite(value) for value in portfolio_values):
             raise ValueError("portfolio rows must contain 25 finite returns")
+        factor_values = factor_values_by_day.get(day)
+        if factor_values is None:
+            continue
         aligned_days.append(day)
-        returns.append([value - factor.risk_free for value in portfolios])
-        x.append([factor.market_excess, factor.smb, factor.hml,
-                  getattr(factor, "rmw", 0.0), getattr(factor, "cma", 0.0)])
+        risk_free = factor_values[5]
+        returns.append([value - risk_free for value in portfolio_values])
+        x.append(factor_values[:5])
     if len(aligned_days) < 3:
         raise ValueError("fewer than three dates overlap between portfolios and factors")
     return aligned_days, returns, x
@@ -413,24 +448,42 @@ def rolling_window_analysis(
     covariance: str = "classical",
     hac_lags: Optional[int] = None,
 ) -> dict:
-    """Fit a fixed-length trailing window and predict each following date.
+    """Estimate trailing factor models and score each following observation.
 
-    For forecast index ``t``, estimates use rows ``[t-window, t)``; date ``t``
-    is never included in the fit. ``step`` subsamples forecast dates, not rows
-    in the estimation window. Rolling OOS R-squared uses each window's training
-    mean as the corresponding no-factor forecast baseline.
+    Input rows must already be date-aligned and contain portfolio excess returns
+    in ``y``. For forecast index ``t``, each OLS fit uses rows ``[t-window, t)``;
+    date ``t`` is excluded. ``step`` spaces forecast/evaluation dates and never
+    thins the observations inside an estimation window. The window must leave at
+    least one residual degree of freedom and one later observation to score.
     """
     n = len(y)
     if len(days) != n or len(x) != n:
         raise ValueError("days, y, and x must have the same number of rows")
-    if not isinstance(window, int) or window < len(predictor_names) + 2 or window >= n:
-        raise ValueError("window must exceed the fitted coefficient count and be shorter than the sample")
-    if not isinstance(step, int) or step < 1:
-        raise ValueError("step must be a positive integer")
-    if len(set(predictor_names)) != len(predictor_names) or not predictor_names:
+    if not predictor_names or len(set(predictor_names)) != len(predictor_names):
         raise ValueError("predictor_names must be non-empty and unique")
+    if not isinstance(window, int) or isinstance(window, bool):
+        raise ValueError("window must be an integer number of observations")
+    minimum_window = len(predictor_names) + 2  # intercept, factors, and >=1 residual df
+    if window < minimum_window or window >= n:
+        raise ValueError(
+            "window must be at least %d and shorter than the %d-row sample"
+            % (minimum_window, n)
+        )
+    if not isinstance(step, int) or isinstance(step, bool) or step < 1:
+        raise ValueError("step must be a positive integer")
+    if covariance not in ("classical", "hac"):
+        raise ValueError("covariance must be 'classical' or 'hac'")
+    if covariance == "classical" and hac_lags is not None:
+        raise ValueError("hac_lags requires covariance='hac'")
+    if covariance == "hac" and hac_lags is not None:
+        if not isinstance(hac_lags, int) or isinstance(hac_lags, bool):
+            raise ValueError("hac_lags must be an integer")
+        if hac_lags < 0 or hac_lags >= window:
+            raise ValueError("hac_lags must be from 0 through window_observations - 1")
+    if any(not isinstance(day, date) for day in days):
+        raise ValueError("days must contain date values")
     if any(days[i] >= days[i + 1] for i in range(n - 1)):
-        raise ValueError("days must be strictly increasing")
+        raise ValueError("days must be strictly increasing and unique")
     if any(len(row) < len(predictor_names) for row in x):
         raise ValueError("each x row must contain every named predictor")
     try:
@@ -463,6 +516,9 @@ def rolling_window_analysis(
         records.append({
             "training_start": days[start],
             "training_end": days[forecast_index - 1],
+            "window_start": days[start],
+            "window_end": days[forecast_index - 1],
+            "observations": fit.observations,
             "forecast_date": days[forecast_index],
             "actual": float(y[forecast_index]),
             "prediction": prediction,
@@ -487,6 +543,9 @@ def rolling_window_analysis(
             "sample_standard_deviation": stdev(values) if len(values) > 1 else 0.0,
             "minimum": min(values),
             "maximum": max(values),
+            "first_estimate": values[0],
+            "last_estimate": values[-1],
+            "net_change": values[-1] - values[0],
             "range": max(values) - min(values),
             "sign_changes": sum(left != right for left, right in zip(nonzero_signs, nonzero_signs[1:])),
             "nonzero_sign_observations": len(nonzero_signs),

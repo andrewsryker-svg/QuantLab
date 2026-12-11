@@ -131,6 +131,8 @@ def main() -> None:
                 dict(record,
                      training_start=record["training_start"].isoformat(),
                      training_end=record["training_end"].isoformat(),
+                     window_start=record["window_start"].isoformat(),
+                     window_end=record["window_end"].isoformat(),
                      forecast_date=record["forecast_date"].isoformat(),
                      estimates=[serialize_estimate(value) for value in record["estimates"]])
                 for record in result["records"]
@@ -147,8 +149,11 @@ def main() -> None:
         "chronological_holdout": {"training_fraction": args.training_fraction, "models": holdout_summary},
         "rolling_window": rolling,
         "assumptions_and_limitations": [
-            "OLS inference uses conventional homoskedastic iid standard errors and Student-t p-values.",
+            ("Classical inference assumes homoskedastic independent errors and uses Student-t p-values."
+             if args.covariance == "classical" else
+             "HAC inference uses Bartlett/Newey-West covariance with asymptotic normal p-values; it does not repair misspecification or structural instability."),
             "Daily financial residuals may be serially dependent, heteroskedastic, heavy-tailed, and non-normal.",
+            "Rolling exposure summaries describe estimated historical coefficient paths; they do not forecast future factor exposures.",
             "A single portfolio and data library snapshot do not establish investment profitability or causal pricing claims.",
             "The holdout is chronological; coefficients are fitted on the prefix and held fixed through the test interval.",
         ],
