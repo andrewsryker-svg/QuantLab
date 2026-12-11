@@ -58,3 +58,27 @@ from portfolio_statistics import risk_contributions
 contributions = risk_contributions(stats, [('A', 0.5), ('B', 0.5)])
 print(contributions.component, contributions.percentage, contributions.reconciliation_error)
 ```
+
+## Portfolio VaR and Expected Shortfall
+
+`portfolio_tail_risk.py` accepts a dated `PortfolioResult`. `historical_tail_risk(result, confidence_level)` reuses the existing historical estimator. For `n` sorted returns and `α = 1 - confidence`, it linearly interpolates at zero-based position `α(n-1)`. VaR is the negative of that return cutoff; historical ES is the negative arithmetic mean of **all** observations at or below the cutoff, including ties. This threshold-conditional convention can include more than an `α` fraction of the sample and differs from fractional-quantile-weighted ES. It requires at least two observations.
+
+`gaussian_tail_risk` fits a normal return distribution using the sample mean `μ` and sample standard deviation `σ` (denominator `n-1`). With `z = Φ⁻¹(α)` and standard normal density `φ`, its VaR is `-μ - σz` and ES is `-μ + σφ(z)/α`. If volatility is zero both are `-μ`. This is a static, one-period normal model; it can assign probability to impossible simple returns below -100%, and does not model fat tails, changing volatility, or dependence.
+
+All values are **decimal loss thresholds**, so `0.05` denotes a 5% loss. They are signed: if even the modeled lower-tail returns are gains, a VaR or ES value can be negative. No value is clipped to zero. Confidence must be strictly between zero and one and representable away from numerical boundaries. These are historical sample estimates, not guaranteed future losses.
+
+`historical_var_backtest(result, window=..., confidence_level=...)` reuses the existing rolling historical backtest. For each evaluated date, it estimates the cutoff only from the preceding `window` returns; a breach requires the realized return to be **strictly below** the cutoff. Its structured result reports the evaluation count, breach count and dates, observed and expected rates as fractions, and their difference. The window needs at least two observations and one later evaluation date. Rolling forecasts are out of sample relative to each individual fit, but overlapping windows, ties, small tails, changing distributions, and prior model selection limit interpretation. Repeated returns create dependencies; breach rates alone do not establish calibration.
+
+```python
+from portfolio_tail_risk import historical_tail_risk, gaussian_tail_risk, historical_var_backtest
+# Extend the earlier two-date example to provide a later evaluation observation.
+assets = [AssetReturns(a.asset, list(a.observations) + [(date(2024, 1, 4), 0.0)]) for a in assets]
+result = portfolio_returns(Portfolio([('A', 0.5), ('B', 0.5)], 'buy_and_hold'), assets)
+historical = historical_tail_risk(result, confidence_level=0.95)
+gaussian = gaussian_tail_risk(result, confidence_level=0.99)
+backtest = historical_var_backtest(result, window=2, confidence_level=0.95)
+print(historical.var_loss, historical.expected_shortfall_loss)
+print(gaussian.var_loss, gaussian.expected_shortfall_loss, backtest.breach_dates)
+```
+
+Here `result` extends the portfolio from the earlier example by one date. The two-observation window is for illustration only and is far too small for reliable tail estimation. Data alignment, weight drift, and excluded-date limitations described above also apply. The optional SciPy and Statsmodels reference checks remain incomplete when their dependencies are unavailable; these portfolio tail-risk calculations have not received an independent SciPy reference validation in that environment.
