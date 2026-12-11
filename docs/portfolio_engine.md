@@ -22,3 +22,25 @@ print(result.observations[1].weights, result.excluded_dates)
 ```
 
 `result.returns` can be passed as a sequence to the existing historical VaR/ES functions. For factor regression, first align `result.dates` to factor dates and subtract each matched risk-free return, then supply the resulting excess returns and factor matrix to `ols` or `rolling_window_analysis`. This engine does not fetch data or export generated datasets. Run tests with `python3 -m unittest discover -s python-research/tests -v`.
+
+## Portfolio statistics
+
+`portfolio_statistics.py` consumes the existing `ReturnPanel` and `PortfolioResult` objects. `asset_statistics(panel)` computes asset-return covariance as `sum((r_i - mean_i) * (r_j - mean_j)) / (n - 1)` using matched decimal returns. It requires at least two dates, retains asset ordering and the date range, and returns a symmetric matrix. Correlation divides covariance by the two sample standard deviations. If either asset has zero variance, correlation is undefined and its entry is `None`, including that asset's diagonal. This asset-return covariance differs from `OLSResult.covariance_matrix`, which describes uncertainty in estimated regression coefficients.
+
+`realized_volatility(result)` calculates the sample standard deviation of the actual period returns already produced by the portfolio engine, including the drifting weights of buy-and-hold. `covariance_volatility(stats, weights)` calculates `sqrt(w' Σ w)` for a static set of named weights in exactly the matrix's asset order. For daily rebalanced target weights on the same dates, this equals the sample standard deviation of realized portfolio returns up to rounding. It does not generally equal the realized volatility of a buy-and-hold portfolio whose weights drift. Both functions annualize by multiplying daily volatility by `sqrt(periods_per_year)`, default 252. This scaling assumes the convention is appropriate for the return frequency and does not account for serial dependence or changing volatility.
+
+`maximum_drawdown([(day, return), ...])` compounds wealth from 1, compares it with its running peak (including the initial wealth), and returns the most negative peak-to-trough fraction and associated dates and wealth values. If the peak is the initial wealth before the first observation, `peak_date` is `None`. If there is no drawdown, both dates are `None` and both reported wealth values are 1. Equal peaks and equal worst drawdowns retain the earliest occurrence. A -100% return gives a -1 drawdown and wealth remains zero thereafter. Values below -100%, non-finite returns, and non-chronological dates are rejected. This is a cumulative peak-to-trough measure, not the largest individual loss.
+
+```python
+from portfolio import align_returns
+from portfolio_statistics import asset_statistics, covariance_volatility, realized_volatility, maximum_drawdown
+
+panel = align_returns(assets)  # assets and result from the example above
+stats = asset_statistics(panel)
+static = covariance_volatility(stats, [('A', 0.5), ('B', 0.5)])
+realized = realized_volatility(result)
+drawdown = maximum_drawdown(zip(result.dates, result.returns))
+print(stats.covariance, stats.correlation, static.daily, realized.annualized, drawdown)
+```
+
+These are historical sample statistics, not forecasts. Results depend on the sample, alignment, rebalancing policy, and return definitions; missing dates and omitted trading costs remain material limitations. Existing independent SciPy and full-matrix Statsmodels reference validations remain incomplete where their optional dependencies are unavailable; see [factor analysis validation](factor_analysis_engine.md).
