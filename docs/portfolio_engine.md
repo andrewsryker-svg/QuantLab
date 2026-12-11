@@ -82,3 +82,38 @@ print(gaussian.var_loss, gaussian.expected_shortfall_loss, backtest.breach_dates
 ```
 
 Here `result` extends the portfolio from the earlier example by one date. The two-observation window is for illustration only and is far too small for reliable tail estimation. Data alignment, weight drift, and excluded-date limitations described above also apply. The optional SciPy and Statsmodels reference checks remain incomplete when their dependencies are unavailable; these portfolio tail-risk calculations have not received an independent SciPy reference validation in that environment.
+
+## Portfolio factor attribution
+
+`factor_attribution(portfolio, factors, model=...)` explains each matched date in decimal simple-return units:
+
+`actual return = RF + alpha + Σ(beta_i × factor_i) + residual`.
+
+`predicted_return` is `RF + alpha + Σ(beta_i × factor_i)`; the residual is actual minus predicted, so it is known only after the actual return is observed. Records include each named factor, the actual and predicted return, RF, alpha, residual, and reconciliation error. CAPM uses MKT-RF; FF3 adds SMB and HML; FF5 adds RMW and CMA from the **separate official FF5 archive**. Market factor data already represent market excess returns, so RF is subtracted only from the portfolio return when fitting and added once in attribution. Factors are selected by named fields in the stated order.
+
+The default is `in_sample`: coefficients are fitted over the entire matched sample and the resulting attribution is retrospective. An optional inclusive `evaluation_start` and `evaluation_end` selects records to summarize but does not restrict that in-sample fit. With `training_fraction=0.7`, coefficients are estimated once on the first `floor(0.7 × matched observations)` dates and applied unchanged to the later dates. Optional evaluation bounds then select dates within that later period. The result gives the actual estimation and evaluation date ranges, the OLS fit and its inference settings, and both sets of dates excluded by the inner join. Unmatched dates are not filled; invalid or non-increasing data are rejected. If earlier portfolio construction dropped dates, inspect its own `excluded_dates` too.
+
+Totals sum daily arithmetic contributions, not compounded returns: summed RF, alpha, factor and residual contributions reconcile to the sum of daily actual returns within floating-point error. They cannot be interpreted as the return on compounded wealth. Individual contributions can be negative or exceed the total; they describe the fitted model and are not causal proof of a factor's economic effect. Fitted exposures can change, omitted factors and source revisions matter, and out-of-sample residuals include model error. Reconciliation is an accounting identity, not evidence of predictive accuracy. No transaction costs are modeled. The OLS engine's classical or HAC inference and its limitations remain as documented in [factor analysis](factor_analysis_engine.md); the optional SciPy and Statsmodels reference checks remain incomplete when dependencies are unavailable.
+
+This example builds a portfolio from two of the existing French 25 portfolio series and uses official FF5 factors. First retrieve the data using `python3 python-research/fetch_french_25_portfolios.py` and `python3 python-research/fetch_french_five_factors.py`; the local manifests record source and snapshot hashes.
+
+```python
+import sys
+from pathlib import Path
+sys.path.insert(0, 'python-research')
+from analyze_market_returns import parse_daily_portfolio_archive
+from factor_regression import parse_daily_five_factor_archive
+from portfolio import AssetReturns, Portfolio, portfolio_returns
+from portfolio_attribution import factor_attribution
+
+rows, _ = parse_daily_portfolio_archive(Path('data/25_Portfolios_5x5_Daily_TXT.zip'))
+factors, _ = parse_daily_five_factor_archive(Path('data/F-F_Research_Data_5_Factors_2x3_daily_TXT.zip'))
+assets = [AssetReturns('small_low', [(day, values[0]) for day, values in rows]),
+          AssetReturns('big_high', [(day, values[24]) for day, values in rows])]
+portfolio = portfolio_returns(Portfolio([('small_low', 0.4), ('big_high', 0.6)]), assets)
+report = factor_attribution(portfolio, factors, model='FF5', training_fraction=0.7)
+print(report.estimation_start, report.estimation_end, report.evaluation_start, report.evaluation_end)
+print(report.totals)
+```
+
+To use official FF3 factors for CAPM or FF3, call `parse_archive` from `analyze_market_returns.py` on `data/F-F_Research_Data_Factors_daily_TXT.zip` (fetch it with `fetch_french_factors.py`) and pass those observations instead. FF3 observations do not contain RMW or CMA and are rejected for FF5.
