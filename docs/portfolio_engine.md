@@ -44,3 +44,17 @@ print(stats.covariance, stats.correlation, static.daily, realized.annualized, dr
 ```
 
 These are historical sample statistics, not forecasts. Results depend on the sample, alignment, rebalancing policy, and return definitions; missing dates and omitted trading costs remain material limitations. Existing independent SciPy and full-matrix Statsmodels reference validations remain incomplete where their optional dependencies are unavailable; see [factor analysis validation](factor_analysis_engine.md).
+
+## Volatility risk contributions
+
+`risk_contributions(stats, weights)` decomposes the static daily covariance-based portfolio volatility. With weights `w`, sample asset-return covariance `Σ`, and `σ = sqrt(w'Σw)`, each asset's marginal contribution is `(Σw)i / σ`, its component contribution is `wi (Σw)i / σ`, and its percentage contribution is `wi (Σw)i / σ²` (a fraction; multiply by 100 for percent). The component contributions sum to `σ`; the reported reconciliation error is their sum minus `σ`. Weight identifiers must match the covariance order, and the existing long-only weight rules apply. The input is expected to be a valid symmetric positive semidefinite sample covariance from `asset_statistics`, with at least two observations.
+
+For example, with two uncorrelated assets having covariance `[[0.04, 0], [0, 0.09]]` and weights `A=0.6, B=0.4`, portfolio variance is `0.0288` and volatility is approximately `0.169706`. Marginal contributions are approximately `0.141421` and `0.212132`; component contributions are approximately `0.084853` each, or 50% each. Their sum is the total portfolio volatility. Asset A's standalone volatility is `0.2` and B's is `0.3`; these are not their contributions to the combined portfolio.
+
+An asset can have a negative contribution even with positive weight if its covariance with the rest of the portfolio is sufficiently negative: a small increase in that exposure reduces total volatility locally. A zero weight has zero component contribution when total volatility is positive, though its marginal contribution may be nonzero. When portfolio volatility is zero, division by zero makes marginal, component, and percentage contributions undefined; the API returns `None` for each and for reconciliation error, rather than inventing zeros. Singular covariance matrices are allowed. The calculations describe a static set of weights and historical covariance, not future realized risk or a decomposition of a drifting buy-and-hold path.
+
+```python
+from portfolio_statistics import risk_contributions
+contributions = risk_contributions(stats, [('A', 0.5), ('B', 0.5)])
+print(contributions.component, contributions.percentage, contributions.reconciliation_error)
+```

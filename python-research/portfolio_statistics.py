@@ -31,6 +31,18 @@ class Volatility:
 
 
 @dataclass(frozen=True)
+class RiskContributions:
+    assets: Tuple[str, ...]
+    weights: Tuple[float, ...]
+    marginal: Tuple[Optional[float], ...]
+    component: Tuple[Optional[float], ...]
+    percentage: Tuple[Optional[float], ...]
+    portfolio_volatility: float
+    portfolio_variance: float
+    reconciliation_error: Optional[float]
+
+
+@dataclass(frozen=True)
 class Drawdown:
     maximum_drawdown: float
     peak_date: Optional[date]
@@ -137,6 +149,45 @@ def covariance_volatility(stats: AssetStatistics, weights, periods_per_year: int
     if variance < 0 and variance >= -tolerance:
         variance = 0.0
     return _volatility(variance, periods_per_year, stats.observations, stats.start_date, stats.end_date, "static_covariance")
+
+
+def risk_contributions(stats: AssetStatistics, weights) -> RiskContributions:
+    """Decompose static daily volatility; undefined entries are None at zero risk.
+
+    Covariance must be a symmetric asset-return sample covariance. Reconciliation
+    error is sum(component) minus portfolio volatility, in decimal return units.
+    """
+    pairs = tuple(weights)
+    if not isinstance(stats.observations, int) or isinstance(stats.observations, bool) or stats.observations < 2:
+        raise ValueError("at least 2 covariance observations required")
+    # Reuse the existing ordering, weight, dimension and variance checks.
+    volatility = covariance_volatility(stats, pairs, periods_per_year=1).daily
+    n = len(stats.assets)
+    matrix = stats.covariance
+    for i in range(n):
+        for j in range(n):
+            a = _number(matrix[i][j], "covariance")
+            b = _number(matrix[j][i], "covariance")
+            if not math.isclose(a, b, rel_tol=1e-12, abs_tol=0.0):
+                raise ValueError("asset covariance matrix must be symmetric")
+    values = tuple(_number(value, "weight") for _, value in pairs)
+    variance = volatility * volatility
+    if volatility == 0:
+        undefined = (None,) * n
+        return RiskContributions(stats.assets, values, undefined, undefined, undefined,
+                                 volatility, variance, None)
+    products = tuple(math.fsum(matrix[i][j] * values[j] for j in range(n)) for i in range(n))
+    marginal = tuple(value / volatility for value in products)
+    component = tuple(values[i] * marginal[i] for i in range(n))
+    percentage = tuple(value / volatility for value in component)
+    if not all(math.isfinite(value) for value in marginal + component + percentage):
+        raise ValueError("risk contributions are non-finite")
+    error = math.fsum(component) - volatility
+    scale = max(volatility, math.fsum(abs(value) for value in component))
+    if abs(error) > 1e-10 * scale:
+        raise ValueError("risk contributions do not reconcile to portfolio volatility")
+    return RiskContributions(stats.assets, values, marginal, component, percentage,
+                             volatility, variance, error)
 
 
 def maximum_drawdown(rows) -> Drawdown:
