@@ -43,6 +43,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(payload,dict): raise ValueError('Request body must be a JSON object.')
             if self.path=='/api/research': return self.respond(200,research(payload))
             if self.path=='/api/compare': return self.respond(200,compare_rebalancing(payload))
+            if self.path=='/api/optimize': return self.respond(200,optimize_dashboard(payload))
             if self.path=='/api/monte-carlo': return self.respond(200,monte_carlo(payload))
             self.respond(404,{'error':'Not found'})
         except (ValueError,KeyError,TypeError,RuntimeError,subprocess.SubprocessError) as exc: self.respond(400,{'error':str(exc)})
@@ -105,6 +106,52 @@ def compare_rebalancing(p):
                         'max_drawdown':drawdown.maximum_drawdown,
                         'cumulative_return':math.prod(1.0+x for x in portfolio.returns)-1.0})
     return {'configurations':reports}
+
+def optimize_dashboard(p):
+    from dataclasses import asdict
+    from portfolio_optimization import evaluate_holdout, efficient_frontier, minimum_variance, maximum_sharpe, compare_holdout
+    chosen=p.get('holdings',[])
+    if not isinstance(chosen,list) or not chosen or any(not isinstance(i,int) or isinstance(i,bool) or i<0 or i>=len(LABELS) for i in chosen) or len(set(chosen))!=len(chosen):
+        raise ValueError('Select unique valid assets.')
+    assets=[AssetReturns(LABELS[i],[(d,row[i]) for d,row in PORTFOLIOS]) for i in chosen]
+    method=p.get('method','minimum_variance')
+    bounds={'minimum':p.get('minimum'), 'maximum':p.get('maximum')}
+    options=dict(bounds)
+    if method=='mean_variance': options['risk_aversion']=p.get('risk_aversion',1.0)
+    if method=='target_return': options['target']=p.get('target')
+    if method=='maximum_sharpe': options['risk_free_rate']=p.get('risk_free_rate',0.0)
+    report=evaluate_holdout(assets, training_fraction=p.get('training_fraction',.7), method=method, **options)
+    frontier=efficient_frontier(report.estimates, points=8, **bounds)
+    rf=p.get('risk_free_rate',0.0)
+    rf=_number(rf,'risk_free_rate')
+    def serial_result(item):
+        data=asdict(item)
+        if not item.success:
+            for key in ('expected_return','annualized_volatility','variance','sharpe_ratio'):
+                data[key]=None
+        else:
+            data['sharpe_ratio']=(item.expected_return-rf)/item.annualized_volatility if item.annualized_volatility else None
+        return data
+    gmv=minimum_variance(report.estimates, **bounds)
+    try:
+        sharpe=maximum_sharpe(report.estimates, risk_free_rate=rf, **bounds)
+        sharpe=serial_result(sharpe) if sharpe.success else None
+    except ValueError:
+        sharpe=None
+    custom=p.get('custom_weights')
+    if custom is None: custom=[1/len(chosen)]*len(chosen)
+    if not isinstance(custom,list) or len(custom)!=len(chosen): raise ValueError('Custom weights must match selected assets.')
+    names=report.estimates.statistics.assets
+    comparisons={}
+    for name,weights in [('optimized',report.optimization.weights),('equal',tuple(zip(names,[1/len(names)]*len(names)))),('custom',tuple(zip(names,custom)))]:
+        comparisons[name]=compare_holdout(assets, weights, report.holdout_start, rf)
+    return {'optimization':serial_result(report.optimization),
+            'training':[report.training_start.isoformat(),report.training_end.isoformat()],
+            'holdout':[report.holdout_start.isoformat(),report.holdout_end.isoformat()],
+            'holdout_cumulative_return':report.cumulative_return,
+            'holdout_volatility':report.annualized_volatility,'holdout_drawdown':report.maximum_drawdown,
+            'frontier':[serial_result(item) for item in frontier], 'minimum_variance':serial_result(gmv),
+            'maximum_sharpe':sharpe, 'comparisons':comparisons}
 
 def rolling(portfolio,model):
     from factor_regression import rolling_window_analysis

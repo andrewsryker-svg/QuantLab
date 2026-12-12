@@ -8,6 +8,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import dashboard_server
 
 class DashboardTests(unittest.TestCase):
+    def test_optimization_api_and_invalid_assets(self):
+        report=dashboard_server.optimize_dashboard({'holdings':[0,24], 'method':'minimum_variance'})
+        self.assertTrue(report['optimization']['success'])
+        self.assertLess(report['training'][1], report['holdout'][0])
+        self.assertEqual(len(report['frontier']),8)
+        self.assertTrue(report['minimum_variance']['success'])
+        self.assertEqual({v['start'] for v in report['comparisons'].values()}, {report['comparisons']['optimized']['start']})
+        self.assertEqual({v['end'] for v in report['comparisons'].values()}, {report['comparisons']['optimized']['end']})
+        shifted=dashboard_server.optimize_dashboard({'holdings':[0,24], 'risk_free_rate':.02,'custom_weights':[.25,.75]})
+        expected=shifted['optimization']
+        self.assertAlmostEqual(expected['sharpe_ratio'],(expected['expected_return']-.02)/expected['annualized_volatility'])
+        self.assertEqual(shifted['comparisons']['custom']['weights'][0][1],.25)
+        with self.assertRaises(ValueError):
+            dashboard_server.optimize_dashboard({'holdings':[0,24], 'custom_weights':[.3,.3]})
+        with self.assertRaises(ValueError):
+            dashboard_server.optimize_dashboard({'holdings':[0,0]})
     def test_research_api_uses_existing_analytics(self):
         report=dashboard_server.research({'holdings':[24], 'weights':[1.0], 'policy':'daily', 'model':'FF3'})
         self.assertEqual(report['model'],'FF3')
