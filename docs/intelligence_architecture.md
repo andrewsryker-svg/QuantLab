@@ -1,0 +1,98 @@
+# QuantLab Intelligence
+
+## Repository and deployment plan
+
+QuantLab's Python research modules are already callable from scripts and from the local dashboard. The dashboard serves browser-native HTML and JSON through a loopback HTTP server and loads the local French archives at startup. Its Monte Carlo route invokes the C++ executable. QuantLab's dataset fetchers record source URLs, UTC retrieval times and SHA-256 manifests, and its Python and C++ suites run separately. Keep these interfaces and add intelligence alongside them. The optimizer's NumPy and SciPy pins are separate from the intelligence collector.
+
+Start with a same-origin HTML frontend and a production ASGI Python API, such as FastAPI served by Uvicorn. Keep the browser and API code separate within the repository. Reuse the existing research functions and compiled executable behind bounded job endpoints. The local dashboard can remain a research client during migration. A separate frontend deployment adds a second release pipeline, CORS and auth coordination. Revisit it when independent releases or a richer client justify that work.
+
+The production site should provide an overview, live feed, searchable historical archive, evidence and revision detail pages, regional research, industry exposures, event studies, existing portfolio tools and an admin console for sources and ingestion. Serve public reads with pagination and limits. Use managed OpenID Connect, secure session cookies, CSRF protection on writes and server-enforced reader, reviewer and admin permissions. Keep ingestion and analysis writes private with separate service credentials. Put secrets in the host's secrets facility, and log admin actions without exposing credentials or restricted evidence.
+
+Use managed PostgreSQL for the hosted system and object storage for large raw evidence that licenses permit retaining. Run a separate scheduled job for ingestion and a separately leased queue consumer for analysis. Initially use a Postgres job table and transactional outbox to avoid another service. Use job IDs, unique idempotency keys, lease expiry, bounded retries, dead-letter jobs and cursor checkpoints only after transaction commit. Add per-source schedules, quotas and backoff, an overlapping publication-date window for late items, and periodic wider reconciliation. Isolate failing sources and alert on last successful ingestion, lag, HTTP errors, queue age and retry exhaustion. Chunk historical backfills into date ranges with progress and cancellation. Deploy versioned images via CI, apply migrations separately, and test both point-in-time database recovery and evidence restore. Keep scheduled work outside the website process.
+
+| Host | Initial design and cost |
+| --- | --- |
+| Render | Paid web service at $7/month, entry PostgreSQL at $6/month, and one ingestion cron with a $1/month minimum. About $14/month at the base rates before storage, egress, separately scheduled analysis jobs, inference or higher compute. Cron services require external persistence. [Compute and database rates](https://render.com/pricing), [cron billing and constraints](https://render.com/docs/cronjobs). |
+| Google Cloud | Cloud Run API and jobs with Cloud Scheduler, Cloud SQL and object storage. Scheduler includes three jobs per billing account and charges $0.10/job-month above that. API and job compute can be low at small volumes. Cloud SQL is billed separately and is likely the baseline expense. Price in the chosen region before adopting. [Cloud Run](https://cloud.google.com/run/pricing), [Cloud Scheduler](https://cloud.google.com/scheduler/pricing), [Cloud SQL](https://cloud.google.com/sql/pricing). |
+
+Render is the starting recommendation. Keep the development SQLite store on a local disk and migrate it via a versioned import before deploying separate cloud processes. The first slice does not provision cloud resources.
+
+## Sources and rights
+
+| Source | Access, coverage and limits |
+| --- | --- |
+| Federal Register | Implemented first. Public REST JSON without credentials or a published numeric quota found in the API docs. Published documents since 1994. Use conservative pacing, bounded retries and date slices. Treat the web edition as discovery evidence and retain the GovInfo PDF link where supplied for official verification. Federal material is generally reusable, but third-party content can carry separate rights. A publication date may have day precision only. [API](https://www.federalregister.gov/developers/documentation/api/v1), [official editions](https://www.govinfo.gov/app/collection/FR). |
+| GovInfo | Public government publications with key-based API access and public bulk data for selected collections. The Federal Register collection dates to 1936. Older scanned issues may require OCR. Review package rights and the limits of the selected key before backfill. [Federal Register coverage](https://www.govinfo.gov/help/fr), [API](https://www.govinfo.gov/features/api), [bulk data](https://www.govinfo.gov/bulkdata). |
+| Congress.gov | Key required. The API documents 5,000 requests/hour and up to 250 rows per page. Use separate bill and action endpoints. Check coverage by Congress, measure type and endpoint. A bill's latest action is insufficient to reconstruct its history. [API](https://api.congress.gov/), [rate limits](https://github.com/LibraryOfCongress/api.congress.gov). |
+| NewsAPI | Discovery aggregator. Free plan is development-only, with 100 requests/day, a 24-hour delay and up to a month of search. Business listing is $449/month on monthly billing with up to five years of search and 250,000 requests/month. The content field is truncated to 200 characters. API access does not clear publisher reuse rights. [Pricing](https://newsapi.org/pricing), [response fields](https://newsapi.org/docs/endpoints/everything), [terms](https://newsapi.org/terms). |
+| Reuters Connect | Licensed news and archives. Obtain a quote and written terms for historical text depth, API access, quotas, internal retention, model use and web display. Subscription pricing and those limits are contract-specific. [Plans and licensing](https://www.reutersconnect.com/plans-and-pricing). |
+
+Add central bank, statistical agency and international official sources next after checking rights, country coverage and publication timestamps. Reserve publisher integrations for documented retention and display rights. Keep a rights record for each source and expose only permitted fields.
+
+## Identity schema migration plan (v0 to v1)
+
+The pre-migration local SQLite schema was v0: `events` stored source-specific rows, while `revisions.event_id` referenced its integer ID. The migration retains those integer IDs as `source_documents.id`, retains every `(document ID, revision number)` pair and retrieval foreign key, and copies every payload and hash unchanged. Retrieval rows and SHA-256-addressed response bodies are not rewritten. The `publication_date` column becomes nullable metadata. SQLite `user_version` records v1 after successful validation.
+
+During migration, Federal Register document numbers are recovered from the original record embedded in each revision payload. For other existing sources, the previous external ID is the fallback identity. If one legacy document ID has one consistent identifier and that identifier occurs on one legacy document, it becomes its stable `source_document_identifier`. Repeated identifiers across distinct legacy IDs, or conflicting identifiers within a single legacy ID, are retained as identity candidates for manual review. Incoming observations that match those candidates enter the review queue. Other sources may use their own stable identifiers and may omit publication dates.
+
+A migration runs under `BEGIN IMMEDIATE` and builds replacement tables before swapping names. It checks foreign-key integrity and row counts before commit. Any exception rolls back the complete schema and data change. Before migrating a real archive, make a byte-for-byte backup and validate the migration on a copy. Recovery is to restore that backup if validation fails; after successful migration, preserve the backup until the application has reopened and verified the v1 archive. There is no destructive downgrade: restore the pre-migration backup to return to v0.
+
+Canonical events are separate from source documents. A reviewer or caller creates a canonical event and explicitly links document IDs using a typed relationship; the archive performs no cross-source clustering.
+
+## Identity review
+
+Ingestion previously tried the external ID before the source identifier and could accept either alone. Federal Register supplies the document number in both fields, so the archive treats them as one piece of evidence. For a matching number it also compares publication date, source and PDF URLs, title, type, agencies, action and correction metadata. A change in one of these fields calls for review. A different publication date alone cannot determine whether a document is new or corrected. Other adapters must supply consistent external and stable identifiers.
+
+The archive adds two tables to v1 without rewriting existing evidence. `identity_observations` preserves the normalized observation, original metadata, first retrieval reference, record hash and observation timestamps. Exact replays update the last-seen timestamp and retain the original review ID. Each retrieval remains in the archive. `identity_decisions` records the operator's rationale, time, outcome and target. Earlier decisions to keep an observation unresolved remain visible. A final confirmation applies only to that exact observation and cannot be overwritten. A distinct document receives a local identity, while the supplied identifiers remain in the observation and revision payload. Later variants sharing that identifier also require review. Legacy identifier-wide resolutions remain stored for audit purposes. Ingestion now requires a decision for each ambiguous observation.
+
+Use the local CLI with an account authorized to write the archive file. Stop ingestion before reviewing and resolving observations. The archive is designed for one active worker. Any future hosted mutation endpoint must require authenticated users with an explicit review permission and record the acting user alongside the existing decision audit data.
+
+```bash
+export PYTHONPATH=python-research
+python3 -m intelligence identity-list
+python3 -m intelligence identity-inspect 1
+python3 -m intelligence keep-unresolved 1 --rationale "Need to compare official editions"
+python3 -m intelligence confirm-existing 1 42 --rationale "Official edition confirms a corrected date"
+python3 -m intelligence confirm-distinct 2 --rationale "Official editions identify separate documents"
+python3 -m intelligence identity-history 1
+```
+
+## Evidence and timeline model
+
+The local SQLite schema separates source documents, immutable numbered source revisions, retrieval evidence, and canonical events. Source documents retain a source key, a source-specific stable identifier, optional publication-date metadata, and source metadata. A revision points to its retrieval and retains the original source record plus normalized fields. Page bodies remain content-addressed by SHA-256. Re-reading the identical latest source record is idempotent; if a source returns to an earlier version after a correction, that is a new revision. Federal Register document number is the stable identifier when historical identity is unambiguous; publication date is metadata and can be corrected without creating another document. Duplicate or conflicting historical identifiers are preserved and flagged for review, never merged automatically. Explicit document-to-canonical-event relationships are available, but the archive performs no automatic cross-source clustering.
+
+Keep event date, publication timestamp, effective date and first observed time distinct. Preserve nulls and date precision. A final rule publication is separate from its effective date. Production extensions should add effective status assertions, entities (country, organization, company, industry), event relations, source-credibility reviews, and evidence spans keyed to revisions. Keep proposed, announced, introduced, passed by each chamber, enacted, effective, delayed, amended, repealed and corrected assertions separate, each with evidence and applicable dates. Preserve correction documents and link them once the relationship can be verified. A reviewer can merge related records without deleting any original identity.
+
+The hosted schema should key `status_assertions` by event and evidence revision and record status, jurisdiction, event/effective dates, observed time and verification state. `entities` and `event_entities` should store identifiers and roles, with effective intervals for industry, issuer and ticker mappings. `event_relations` should connect event IDs with a relation type and cited evidence. `analyses` and `impact_hypotheses` should store the input revision, model and reviewer version, evidence spans, proposed mechanism, affected entities, horizon, confidence and uncertainty. Preserve superseded assertions and analysis runs for point-in-time reconstruction.
+
+## AI analysis and market research
+
+Run extraction on an immutable evidence revision in a queue job keyed by revision, provider model, prompt and schema version. Feed bounded text as data to a model with no tools, code execution, trading access or portfolio write privileges. Validate a strict JSON schema server-side with evidence offsets and quotes verified against the retrieved text. Separate observed facts, source-attributed claims and speculative hypotheses. Require uncertainty, status, entities, time horizon and causal transmission path for each hypothesis. Store results separately from source facts and retain provenance and superseded versions. Route uncertain classifications, contradictions and impactful corrections to reviewer approval. Any new provider should implement the same extraction interface, have fixture tests and document its data-use terms and cost limits.
+
+For event studies, join the earliest verified public timestamp to the asset's exchange calendar and consider the next session for after-hours releases. For date-only sources, use a conservative next-session rule and report a sensitivity check. Store when each revision became available, use point-in-time exposure, membership and price vintages, and flag backfilled records without reliable public availability. Predefine event and estimation windows, benchmark and sector-adjusted returns, volatility tests, corporate-action treatment and overlapping-event rules. Use matched historical events with comparable status and context, report uncertainty and correct for multiple testing. Event windows support temporal association. Causal claims require a separately justified identification design.
+
+## Delivery sequence
+
+1. Local archive, official adapter and backfill entry point.
+2. Add source coverage, policy-stage links, review tools and ingestion operations.
+3. Migrate storage to Postgres and deploy a private web preview with scheduled ingestion, auth, monitoring and tested backups.
+4. Add AI extraction, evaluation and human review before publishing hypotheses.
+5. Add point-in-time event studies and validated read-only inputs for existing research tools.
+
+## Run the local archive
+
+Run these commands from the repository root. The archive requires only Python 3.9+ and the standard library.
+
+```bash
+PYTHONPATH=python-research python3 -m intelligence backfill --start 2024-01-03 --end 2024-01-05
+PYTHONPATH=python-research python3 -m intelligence list --start 2024-01-03 --limit 5
+PYTHONPATH=python-research python3 -m intelligence history 1
+```
+
+The default archive is `data/intelligence.sqlite3`, ignored by Git. Set `--db` before the subcommand to use another file. Backfill is inclusive by publication date, follows the API's cursor links, requests at most seven days at a time, and waits one second between normal requests. It retries transient network and HTTP failures up to twice. Longer rate-limit cooldowns surface as command failures for the scheduler to handle. Pages commit atomically, so rerunning a partially completed interval retains completed work without duplicating unchanged revisions. Retrieval records still track successful replays. Use `Archive.evidence(sha256)` for the original response bytes.
+
+The adapter preserves Federal Register source categories and records a conservative publication status. It retains an effective date only when supplied by the source and leaves event time and publication time unset when unverified. It does not infer that a published rule is currently in force. Original metadata is collected, with links to full documents. To add a source, implement `SourceAdapter.pages(start, end)`, define its stable identity and source metadata, and cover pagination, dates, revisions and malformed responses with fixtures before registering it in the CLI. Never put credential-bearing request URLs into evidence records. Keep AI adapters separate from source adapters.
+
+Classification uses explicit agency action phrases for proposals, final rules, withdrawals, comment extensions, hearings and notices. Correction indicators take precedence. Other or ambiguous actions are marked `needs_review`; the original action and document type remain in the evidence. This metadata is unofficial and legal text should be verified against GovInfo.
+
+The current SQLite archive should be operated with one active ingestion worker. SQLite locks serialize writes, and a lock timeout raises an error for the caller to retry. A deterministic test holds a write lock, observes a failed write, releases it and successfully retries. This does not establish a guarantee for competing concurrent revisions. Replaying a completed page does not add an unchanged revision. There is no persistent backfill cursor.

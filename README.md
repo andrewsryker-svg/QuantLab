@@ -1,5 +1,7 @@
 # QuantLab
 
+The [QuantLab Intelligence design and local archive guide](docs/intelligence_architecture.md) covers Federal Register backfill, evidence history, and the proposed production platform.
+
 QuantLab is an open-source quantitative research project for exploring financial models with clear mathematics, reproducible experiments, and carefully tested code. It is intended as both an educational portfolio project and a useful personal research tool.
 
 QuantLab combines a C++20 Monte Carlo engine with Python tools for factor regression, portfolio construction, historical risk, tail-risk analysis, and performance attribution. The local dashboard provides an interactive interface to these research modules. The simulations and historical estimates are research tools, not market forecasts or investment advice.
