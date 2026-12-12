@@ -326,9 +326,9 @@ class IntelligenceTests(unittest.TestCase):
                 self.assertEqual(len(archive.history(8)), 1)
                 self.assertEqual(archive.connection.execute("SELECT count(*) FROM source_documents").fetchone()[0], 1)
 
-    def test_empty_database_uses_v1_schema_and_undated_documents_are_supported(self):
+    def test_empty_database_uses_current_schema_and_undated_documents_are_supported(self):
         with Archive(":memory:") as archive:
-            self.assertEqual(archive.connection.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(archive.connection.execute("PRAGMA user_version").fetchone()[0], 2)
             tables = {row[0] for row in archive.connection.execute(
                 "SELECT name FROM sqlite_master WHERE type='table'")}
             self.assertTrue({"source_documents", "source_revisions", "canonical_events",
@@ -380,7 +380,7 @@ class IntelligenceTests(unittest.TestCase):
             original_bodies = {hashlib.sha256(rev["raw"]).hexdigest(): rev["raw"]
                                for doc in documents for rev in doc["revisions"]}
             with Archive(path) as archive:
-                self.assertEqual(archive.connection.execute("PRAGMA user_version").fetchone()[0], 1)
+                self.assertEqual(archive.connection.execute("PRAGMA user_version").fetchone()[0], 2)
                 self.assertEqual([row["id"] for row in archive.list()], [74, 63, 52, 41])
                 self.assertEqual([tuple(row) for row in archive.connection.execute(
                     "SELECT source_document_id, revision FROM source_revisions ORDER BY 1, 2").fetchall()],

@@ -6,9 +6,10 @@ import json
 import sqlite3
 
 from .models import CanonicalEvent
+from .lifecycle import Lifecycle, SCHEMA as LIFECYCLE_SCHEMA
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
     key TEXT PRIMARY KEY,
@@ -132,12 +133,6 @@ def _matches_pre_migration_payload(previous_payload, previous_hash, document, pa
             and (old.get("original") or {}).get("document_number") == source_identifier):
         current["external_id"] = old["external_id"]
     return old == current and previous_hash == record_hash
-
-
-def _exec_schema(connection):
-    # executescript commits implicitly; use it only for a new database or a
-    # database already at the current version.
-    connection.executescript(SCHEMA)
 
 
 def _migrate_v0(connection):
@@ -275,7 +270,16 @@ def _migrate_v0(connection):
         connection.execute("PRAGMA foreign_keys = ON")
 
 
-class Archive:
+def _migrate_lifecycle(connection):
+    try:
+        connection.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + LIFECYCLE_SCHEMA
+                                 + "\nPRAGMA user_version = 2;\nCOMMIT;")
+    except BaseException:
+        connection.rollback()
+        raise
+
+
+class Archive(Lifecycle):
     def __init__(self, path):
         self.connection = sqlite3.connect(path, timeout=5)
         self.connection.row_factory = sqlite3.Row
@@ -286,14 +290,10 @@ class Archive:
                 "SELECT name FROM sqlite_master WHERE type='table'")}
             if version == 0 and "events" in tables:
                 _migrate_v0(self.connection)
-                _exec_schema(self.connection)
-            elif version == 0 and not tables:
-                _exec_schema(self.connection)
-                self.connection.execute("PRAGMA user_version = 1")
-            elif version == SCHEMA_VERSION:
-                _exec_schema(self.connection)
-            else:
+            elif version not in (1, SCHEMA_VERSION) and not (version == 0 and not tables):
                 raise ValueError("Unsupported intelligence archive schema version: {}".format(version))
+            if version < SCHEMA_VERSION:
+                _migrate_lifecycle(self.connection)
         except Exception:
             self.connection.close()
             raise
@@ -308,6 +308,7 @@ class Archive:
         """Atomically store a page; source identity and revision history are stable."""
         db = self.connection
         revision_count = 0
+        corrections = []
         metadata = _json(asdict(source))
         digest = hashlib.sha256(page.raw).hexdigest()
         if page.retrieved_at.utcoffset() is None:
@@ -409,11 +410,18 @@ class Archive:
                 ).fetchone()
                 if previous and _matches_pre_migration_payload(
                         previous["payload"], previous["record_sha256"], document, payload, record_hash):
+                    if document.original.get("correction_of"):
+                        corrections.append((document.original, document_id, previous["revision"]))
                     continue
                 revision = previous["revision"] + 1 if previous else 1
                 db.execute("INSERT INTO source_revisions VALUES (?, ?, ?, ?, ?, ?)",
                            (document_id, revision, retrieval_id, now, record_hash, payload))
+                if document.original.get("correction_of"):
+                    corrections.append((document.original, document_id, revision))
                 revision_count += 1
+            # A later record in this page can reveal an ambiguous correction target.
+            for original, document_id, revision in corrections:
+                self._suggest_correction(source.key, original, document_id, revision)
         return revision_count
 
     def identity_observations(self, observation_id=None):
@@ -478,6 +486,7 @@ class Archive:
                 db.execute("INSERT INTO source_revisions VALUES (?, ?, ?, ?, ?, ?)",
                            (document_id, revision, observation["retrieval_id"], now,
                             observation["record_sha256"], _json(item)))
+                self._suggest_correction(observation["source_key"], item["original"], document_id, revision)
             db.execute(
                 """INSERT INTO identity_decisions
                    (observation_id, outcome, document_id, rationale, decided_at) VALUES (?, ?, ?, ?, ?)""",

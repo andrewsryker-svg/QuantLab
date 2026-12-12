@@ -59,6 +59,30 @@ python3 -m intelligence identity-history 1
 
 ## Evidence and timeline model
 
+A source document is a publication with archived revisions. A canonical event is a reviewed grouping for a real-world action. A policy matter groups publications and actions concerning the same underlying regulatory question. Membership is optional and explicit. One document or event can appear in several matters.
+
+Schema v2 adds `policy_matters`, two membership tables, `policy_relationships`, and append-only `relationship_reviews`. Opening v1 adds these tables and sets the version in one SQLite transaction. Existing inputs, including identity decisions and response bytes, stay intact. The v0 upgrade first runs the existing v0-to-v1 migration. If the subsequent v2 upgrade fails, the v1 archive can be reopened and retried. Back up the SQLite archive consistently before upgrading a real dataset.
+
+Relationships connect source documents. The subject points to the document it proposes, finalizes, amends, corrects, withdraws, delays, supersedes or implements. `related_to` is symmetric. Evidence and provenance remain visible separately from review status. Manual suggestions use operator-supplied evidence. Federal Register suggestions cite the archived correction revision and its response hash. An explicit `correction_of` document number can generate a suggestion when the target is already archived and has no known identity ambiguity. Replaying the correction can pick up a target ingested later. Other references, including citations, CFR references, docket IDs, regulation IDs and comment deadlines, are retained as provided and do not establish links. See the [Federal Register client field reference](https://ropengov.github.io/federalregister/reference/fr_get.html).
+
+Review starts at `suggested`. A reviewer can confirm or reject with a rationale, and a later review adds another decision while preserving earlier ones. A timeline includes every archived revision of a directly linked document or one linked through a canonical event, plus relationships touching those documents. Publication date controls ordering, retrieval time breaks date ties, and undated entries come last. Effective dates stay separate. The archive does not calculate a legal status from the sequence. Source metadata changes and contradictory relationships remain available for review.
+
+Run locally from the repository root with an authorized archive account. The existing single-worker rule applies. The local reviewer string is operator-supplied; a hosted service must derive it from the authenticated actor and enforce review permissions server-side.
+
+```bash
+export PYTHONPATH=python-research
+python3 -m intelligence matter-create "Example rulemaking" --jurisdiction US --organization "Example Agency"
+python3 -m intelligence matter-list
+python3 -m intelligence matter-associate 1 42 --rationale "Official docket lists this publication"
+python3 -m intelligence matter-associate 1 7 --event --rationale "Reviewed agency action"
+python3 -m intelligence matter-inspect 1
+python3 -m intelligence relationship-suggest 43 42 amends --evidence "See the amendatory instructions"
+python3 -m intelligence relationship-list
+python3 -m intelligence relationship-inspect 1
+python3 -m intelligence relationship-review 1 confirmed --reviewer local-editor --rationale "Verified official text"
+python3 -m intelligence matter-timeline 1
+```
+
 The local SQLite schema separates source documents, immutable numbered source revisions, retrieval evidence, and canonical events. Source documents retain a source key, a source-specific stable identifier, optional publication-date metadata, and source metadata. A revision points to its retrieval and retains the original source record plus normalized fields. Page bodies remain content-addressed by SHA-256. Re-reading the identical latest source record is idempotent; if a source returns to an earlier version after a correction, that is a new revision. Federal Register document number is the stable identifier when historical identity is unambiguous; publication date is metadata and can be corrected without creating another document. Duplicate or conflicting historical identifiers are preserved and flagged for review, never merged automatically. Explicit document-to-canonical-event relationships are available, but the archive performs no automatic cross-source clustering.
 
 Keep event date, publication timestamp, effective date and first observed time distinct. Preserve nulls and date precision. A final rule publication is separate from its effective date. Production extensions should add effective status assertions, entities (country, organization, company, industry), event relations, source-credibility reviews, and evidence spans keyed to revisions. Keep proposed, announced, introduced, passed by each chamber, enacted, effective, delayed, amended, repealed and corrected assertions separate, each with evidence and applicable dates. Preserve correction documents and link them once the relationship can be verified. A reviewer can merge related records without deleting any original identity.

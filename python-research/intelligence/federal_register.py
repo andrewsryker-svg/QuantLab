@@ -10,7 +10,8 @@ from .models import EvidencePage, Source, SourceDocument
 
 BASE = "https://www.federalregister.gov/api/v1/documents"
 FIELDS = ("title", "type", "abstract", "document_number", "html_url", "pdf_url",
-          "publication_date", "effective_on", "agencies", "action", "correction_of")
+          "publication_date", "effective_on", "agencies", "action", "correction_of",
+          "citation", "cfr_references", "regulation_id_numbers", "docket_ids", "comments_close_on")
 MAX_BYTES = 8 * 1024 * 1024
 
 

@@ -1,6 +1,6 @@
 # QuantLab
 
-The [QuantLab Intelligence design and local archive guide](docs/intelligence_architecture.md) covers Federal Register backfill, evidence history, and the proposed production platform.
+The [QuantLab Intelligence design and local archive guide](docs/intelligence_architecture.md) covers Federal Register backfill, evidence history, policy matters, relationship review, and lifecycle timelines.
 
 QuantLab is an open-source quantitative research project for exploring financial models with clear mathematics, reproducible experiments, and carefully tested code. It is intended as both an educational portfolio project and a useful personal research tool.
 
