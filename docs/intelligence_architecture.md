@@ -91,6 +91,53 @@ The hosted schema should key `status_assertions` by event and evidence revision 
 
 ## AI analysis and market research
 
+### Local engine and provider setup
+
+The local engine runs with Python's standard library. It ships with a deterministic `mock` provider that demonstrates the workflow by quoting an archived field. It does not perform live model inference. To add a remote or local model, implement the `Provider` protocol in `providers.py` and supply it through the service registry or register its factory for the CLI. An adapter maps the normalized request to the model, applies the supplied timeout and generation limits, and returns a structured `Response`. It should use structured output if the model supports it and map transient failures to `ProviderError(retryable=True)`. Keep credentials in the environment or in the adapter's credential facility. The job stores the provider name and model ID along with generation settings, pricing, and protocol version. Never use credentials as identifiers or settings.
+
+Use `--model` or set `QUANTLAB_EXTRACT_MODEL` and `QUANTLAB_COMPARE_MODEL` to choose models by task. For a configured provider, routine extraction can use a cheaper model and comparison can use a different model. The mock ignores model variations and reports unknown token counts. `--pricing INPUT OUTPUT` accepts USD per million tokens. Token counts and reported charges come from the adapter when available, and the estimate has its own field. Usage returned with invalid structured output is still retained.
+
+Schema v3 adds `ai_jobs`, `ai_attempts`, `ai_analyses`, and `ai_reviews` in one additive transaction. The v2 archive tables are untouched. Each job pins its revision, configuration, and evidence packet. An identical request returns the existing job. A different revision, task, model, or generation configuration is eligible for its own job. Take a consistent SQLite backup before upgrading an operational archive.
+
+### Evidence and review
+
+The evidence packet includes bounded excerpts from the primary revision, a prior revision where available, and relevant archived documents. The service checks the record and response hashes and, for Federal Register records, verifies the original record occurs in that response. Explicit matter membership and confirmed relationships inform context. Keyword matches can supply additional candidates. Each evidence ID maps to a document ID, revision number, response hash and field path. The provider receives excerpts and context as data. It has no archive write capability or callable tools.
+
+Output is a JSON object with a `claims` array. Every claim supplies `field`, `class`, `text`, `uncertainty`, and evidence with an ID, exact quote, and support explanation. The classes distinguish source-supported facts, source claims, interpretations and hypotheses. Allowed fields include the event, category, actors, jurisdiction, dates, impacts, changes, uncertainties and suggestions. Unsupported details may be omitted and category may be unknown. A matter suggestion identifies a supplied matter. A relationship suggestion identifies a supplied target document and cites both endpoints. Suggestions remain in the analysis even after approval.
+
+```json
+{"claims":[{"field":"event","class":"fact","text":"Proposed rule.",
+ "uncertainty":"The archive does not establish a later outcome.",
+ "evidence":[{"id":1,"quote":"Proposed rule.","support":"The action field identifies the publication."}]}]}
+```
+
+Quote validation checks whether the text appears in the cited excerpt. Relevance, entailment and correct classification still require review. The first result starts pending. Approvals and rejections append decisions, and a correction creates a new pending version linked to its parent. Approval records a person's acceptance of the analysis for use and preserves its provenance and claim classes. A future hosted service must authenticate reviewers, authorize review operations and derive reviewer identity server-side. The local CLI uses a supplied reviewer string and local file permissions.
+
+### Local commands
+
+```bash
+export PYTHONPATH=python-research
+python3 -m intelligence ai-process 42 --revision 1 --task extract --provider mock
+python3 -m intelligence ai-process 42 --task compare --enqueue-only
+python3 -m intelligence ai-worker-once
+python3 -m intelligence ai-jobs
+python3 -m intelligence ai-job 1
+python3 -m intelligence ai-retry 1
+python3 -m intelligence ai-list --pending
+python3 -m intelligence ai-inspect 1
+python3 -m intelligence ai-review 1 approved --reviewer local-editor --rationale "Compared with the archived publication"
+python3 -m intelligence ai-review 1 corrected --reviewer local-editor --rationale "Removed unsupported inference" --correction result.json
+python3 -m intelligence archive-search "What changed in the coastal turbine proposal?"
+python3 -m intelligence archive-ask "Which archived matters concern port permitting?"
+python3 -m intelligence ai-usage
+```
+
+Run one active AI worker. The worker commits its claim before contacting the provider and commits completion and the original analysis together. A retryable failure can be requeued with `ai-retry` up to the configured attempt limit. A running job left by a stopped worker can be recovered with `ai-retry JOB --interrupted` after verifying the worker has stopped. A provider call interrupted after submission may have incurred charges that the archive cannot observe. The archive records sanitized failure categories and keeps the attempt history.
+
+Search uses case-folded keyword overlap against local document, matter, and analysis content. It returns matched terms, source references, matter timelines and analysis review status. It scans local rows and limits the number of results per type. `archive-ask` returns the same evidence packet for a natural-language question. The baseline has limited recall and does not generate an answer. Coverage depends on documents already ingested into the local archive.
+
+### Hosted research design
+
 Run extraction on an immutable evidence revision in a queue job keyed by revision, provider model, prompt and schema version. Feed bounded text as data to a model with no tools, code execution, trading access or portfolio write privileges. Validate a strict JSON schema server-side with evidence offsets and quotes verified against the retrieved text. Separate observed facts, source-attributed claims and speculative hypotheses. Require uncertainty, status, entities, time horizon and causal transmission path for each hypothesis. Store results separately from source facts and retain provenance and superseded versions. Route uncertain classifications, contradictions and impactful corrections to reviewer approval. Any new provider should implement the same extraction interface, have fixture tests and document its data-use terms and cost limits.
 
 For event studies, join the earliest verified public timestamp to the asset's exchange calendar and consider the next session for after-hours releases. For date-only sources, use a conservative next-session rule and report a sensitivity check. Store when each revision became available, use point-in-time exposure, membership and price vintages, and flag backfilled records without reliable public availability. Predefine event and estimation windows, benchmark and sector-adjusted returns, volatility tests, corporate-action treatment and overlapping-event rules. Use matched historical events with comparable status and context, report uncertainty and correct for multiple testing. Event windows support temporal association. Causal claims require a separately justified identification design.

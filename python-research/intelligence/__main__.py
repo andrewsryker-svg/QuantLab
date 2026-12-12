@@ -2,12 +2,78 @@
 import argparse
 from datetime import date
 import json
+import os
 import sqlite3
 import sys
 
 from .federal_register import FederalRegister
 from .storage import Archive
 from .lifecycle import KINDS
+from .providers import PROVIDERS
+
+
+def _analysis_commands(commands):
+    def command(name, handler):
+        parser = commands.add_parser(name)
+        parser.set_defaults(policy_handler=handler)
+        return parser
+
+    def process(archive, args):
+        model = args.model or os.getenv("QUANTLAB_" + args.task.upper() + "_MODEL")
+        if not model and args.provider != "mock":
+            raise ValueError("Select a provider model")
+        job = archive.enqueue_analysis(
+            args.document_id, args.revision, provider=args.provider, model=model or "mock-v1",
+            task=args.task, temperature=args.temperature, max_tokens=args.max_tokens,
+            timeout_seconds=args.timeout, max_attempts=args.max_attempts, pricing=args.pricing)
+        if not args.enqueue_only:
+            archive.process_analysis(job_id=job)
+        result = archive.analysis_jobs(job)[0]
+        if result["status"] in ("retryable", "failed"):
+            raise ValueError(f'Job {job} {result["status"]}: {result["error"]}')
+        return result
+
+    parser = command("ai-process", process)
+    parser.add_argument("document_id", type=int)
+    parser.add_argument("--revision", type=int)
+    parser.add_argument("--provider", choices=PROVIDERS, default="mock")
+    parser.add_argument("--task", choices=("extract", "compare"), default="extract")
+    parser.add_argument("--model")
+    parser.add_argument("--temperature", type=float, default=0)
+    parser.add_argument("--max-tokens", type=int, default=1200)
+    parser.add_argument("--timeout", type=float, default=30)
+    parser.add_argument("--max-attempts", type=int, default=3)
+    parser.add_argument("--pricing", type=float, nargs=2, metavar=("INPUT_USD_PER_M", "OUTPUT_USD_PER_M"))
+    parser.add_argument("--enqueue-only", action="store_true")
+    command("ai-worker-once", lambda a, _: a.process_analysis())
+    command("ai-jobs", lambda a, _: a.analysis_jobs())
+    command("ai-job", lambda a, x: a.analysis_jobs(x.job_id)).add_argument("job_id", type=int)
+    retry = command("ai-retry", lambda a, x: a.retry_analysis(x.job_id, interrupted=x.interrupted))
+    retry.add_argument("job_id", type=int)
+    retry.add_argument("--interrupted", action="store_true",
+                       help="Recover a running job after verifying its worker has stopped")
+    command("ai-list", lambda a, x: a.analyses(pending=x.pending)).add_argument("--pending", action="store_true")
+    command("ai-inspect", lambda a, x: a.analyses(x.analysis_id)).add_argument("analysis_id", type=int)
+
+    def review(archive, args):
+        correction = None
+        if args.correction:
+            with open(args.correction, encoding="utf-8") as file:
+                correction = json.load(file)
+        return archive.review_analysis(args.analysis_id, args.outcome, args.reviewer,
+                                       args.rationale, correction=correction)
+
+    parser = command("ai-review", review)
+    parser.add_argument("analysis_id", type=int)
+    parser.add_argument("outcome", choices=("approved", "rejected", "corrected"))
+    parser.add_argument("--reviewer", required=True)
+    parser.add_argument("--rationale", required=True)
+    parser.add_argument("--correction", help="Path to replacement structured JSON")
+    command("ai-usage", lambda a, _: a.analysis_usage())
+    for name in ("archive-search", "archive-ask"):
+        parser = command(name, lambda a, x: a.research(x.question, x.limit))
+        parser.add_argument("question")
+        parser.add_argument("--limit", type=int, default=10)
 
 
 def _policy_commands(commands):
@@ -74,6 +140,7 @@ def main():
         if name == "confirm-existing":
             command.add_argument("document_id", type=int)
     _policy_commands(commands)
+    _analysis_commands(commands)
     args = parser.parse_args()
     try:
         with Archive(args.db) as archive:

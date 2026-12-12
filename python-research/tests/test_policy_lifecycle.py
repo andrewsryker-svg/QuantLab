@@ -104,6 +104,10 @@ class LifecycleTests(unittest.TestCase):
                                        "identity_observations", "identity_decisions", "identity_review_candidates",
                                        "source_identity_resolutions", "canonical_events", "canonical_event_documents")}
                 archive.connection.executescript("""
+                    DROP TABLE ai_reviews;
+                    DROP TABLE ai_analyses;
+                    DROP TABLE ai_attempts;
+                    DROP TABLE ai_jobs;
                     DROP TABLE relationship_reviews;
                     DROP TABLE policy_relationships;
                     DROP TABLE matter_events;
@@ -121,7 +125,7 @@ class LifecycleTests(unittest.TestCase):
             finally:
                 db.close()
             with Archive(path) as archive:
-                self.assertEqual(archive.connection.execute("PRAGMA user_version").fetchone()[0], 2)
+                self.assertEqual(archive.connection.execute("PRAGMA user_version").fetchone()[0], 3)
                 for table, before in snapshots.items():
                     self.assertEqual([tuple(r) for r in archive.connection.execute("SELECT * FROM " + table)], before)
                 matter = archive.save_matter("Preserved")

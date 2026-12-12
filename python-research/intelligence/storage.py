@@ -7,9 +7,10 @@ import sqlite3
 
 from .models import CanonicalEvent
 from .lifecycle import Lifecycle, SCHEMA as LIFECYCLE_SCHEMA
+from .analysis import Analysis, SCHEMA as ANALYSIS_SCHEMA
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
     key TEXT PRIMARY KEY,
@@ -279,7 +280,16 @@ def _migrate_lifecycle(connection):
         raise
 
 
-class Archive(Lifecycle):
+def _migrate_analysis(connection):
+    try:
+        connection.executescript("BEGIN IMMEDIATE;\n" + ANALYSIS_SCHEMA
+                                 + "\nPRAGMA user_version = 3;\nCOMMIT;")
+    except BaseException:
+        connection.rollback()
+        raise
+
+
+class Archive(Lifecycle, Analysis):
     def __init__(self, path):
         self.connection = sqlite3.connect(path, timeout=5)
         self.connection.row_factory = sqlite3.Row
@@ -290,10 +300,12 @@ class Archive(Lifecycle):
                 "SELECT name FROM sqlite_master WHERE type='table'")}
             if version == 0 and "events" in tables:
                 _migrate_v0(self.connection)
-            elif version not in (1, SCHEMA_VERSION) and not (version == 0 and not tables):
+            elif version not in (1, 2, SCHEMA_VERSION) and not (version == 0 and not tables):
                 raise ValueError("Unsupported intelligence archive schema version: {}".format(version))
-            if version < SCHEMA_VERSION:
+            if version < 2:
                 _migrate_lifecycle(self.connection)
+            if version < 3:
+                _migrate_analysis(self.connection)
         except Exception:
             self.connection.close()
             raise
