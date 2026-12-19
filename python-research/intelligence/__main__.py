@@ -10,6 +10,8 @@ from .federal_register import FederalRegister
 from .storage import Archive
 from .lifecycle import KINDS
 from .providers import PROVIDERS
+from .postgres import PostgresError
+from .import_archive import import_sqlite
 
 
 def _analysis_commands(commands):
@@ -122,7 +124,12 @@ def _policy_commands(commands):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", default="data/intelligence.sqlite3")
+    parser.add_argument("--backend", choices=("sqlite", "postgres"),
+                        default=os.getenv("QUANTLAB_ARCHIVE_BACKEND", "sqlite"))
     commands = parser.add_subparsers(dest="command", required=True)
+    importer = commands.add_parser("import-sqlite", help="Import or verify a SQLite v3 snapshot")
+    importer.add_argument("source")
+    importer.add_argument("--verify-only", action="store_true")
     backfill = commands.add_parser("backfill")
     listing = commands.add_parser("list")
     for command in (backfill, listing):
@@ -143,8 +150,17 @@ def main():
     _analysis_commands(commands)
     args = parser.parse_args()
     try:
-        with Archive(args.db) as archive:
-            if hasattr(args, "policy_handler"):
+        if args.backend not in ("sqlite", "postgres"):
+            raise ValueError("QUANTLAB_ARCHIVE_BACKEND must be sqlite or postgres")
+        dsn = os.getenv("QUANTLAB_POSTGRES_DSN") if args.backend == "postgres" else None
+        if args.backend == "postgres" and not dsn:
+            raise ValueError("Set QUANTLAB_POSTGRES_DSN for PostgreSQL")
+        if args.command == "import-sqlite" and not dsn:
+            raise ValueError("Use --backend postgres for import-sqlite")
+        with Archive(args.db, postgres_dsn=dsn) as archive:
+            if args.command == "import-sqlite":
+                result = import_sqlite(args.source, archive, verify_only=args.verify_only)
+            elif hasattr(args, "policy_handler"):
                 result = args.policy_handler(archive, args)
             elif args.command == "backfill":
                 result = archive.ingest(FederalRegister(), args.start, args.end)
@@ -167,7 +183,7 @@ def main():
                 result = {"outcome": outcome, "document_id": archive.decide_identity(
                     args.observation_id, outcome, args.rationale, getattr(args, "document_id", None))}
         print(json.dumps(result, indent=2, ensure_ascii=False))
-    except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as error:
+    except (ValueError, KeyError, TypeError, OSError, sqlite3.Error, PostgresError) as error:
         print(f"Intelligence archive: {error}", file=sys.stderr)
         return 1
     return 0

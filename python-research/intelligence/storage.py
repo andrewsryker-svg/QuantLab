@@ -3,6 +3,7 @@ from dataclasses import asdict
 from datetime import date, datetime, timezone
 import hashlib
 import json
+from pathlib import Path
 import sqlite3
 
 from .models import CanonicalEvent
@@ -290,12 +291,29 @@ def _migrate_analysis(connection):
 
 
 class Archive(Lifecycle, Analysis):
-    def __init__(self, path):
-        self.connection = sqlite3.connect(path, timeout=5)
+    def __init__(self, path="data/intelligence.sqlite3", *, postgres_dsn=None, initialize=True):
+        if postgres_dsn is not None:
+            from .postgres import Postgres
+            self.connection = Postgres(postgres_dsn)
+            try:
+                if initialize:
+                    self.connection.initialize(SCHEMA + LIFECYCLE_SCHEMA + ANALYSIS_SCHEMA, SCHEMA_VERSION)
+                else:
+                    self.connection.check_version(SCHEMA_VERSION)
+            except BaseException:
+                self.connection.close()
+                raise
+            return
+        location = path if initialize else Path(path).resolve().as_uri() + "?mode=rw"
+        self.connection = sqlite3.connect(location, timeout=5, uri=not initialize)
         self.connection.row_factory = sqlite3.Row
         try:
             self.connection.execute("PRAGMA foreign_keys = ON")
             version = self.connection.execute("PRAGMA user_version").fetchone()[0]
+            if not initialize:
+                if version != SCHEMA_VERSION:
+                    raise sqlite3.OperationalError("Initialize or migrate the archive with the CLI")
+                return
             tables = {row[0] for row in self.connection.execute(
                 "SELECT name FROM sqlite_master WHERE type='table'")}
             if version == 0 and "events" in tables:
@@ -522,12 +540,21 @@ class Archive(Lifecycle, Analysis):
             result["document_metadata"] = json.loads(result.pop("document_metadata"))
         return result
 
-    def list(self, start=date.min, end=date.max, limit=50):
-        if start > end or not 1 <= limit <= 1000:
+    def list(self, start=date.min, end=date.max, limit=50, *, offset=0, source="", text=""):
+        if start > end or not 1 <= limit <= 1000 or offset < 0:
             raise ValueError("Specify an ordered date range and a limit between 1 and 1000")
         include_undated = start == date.min and end == date.max
         date_clause = "(d.publication_date BETWEEN ? AND ? OR d.publication_date IS NULL)" if include_undated \
             else "d.publication_date BETWEEN ? AND ?"
+        filters = []
+        parameters = [start.isoformat(), end.isoformat()]
+        if source:
+            filters.append("d.source_key=?")
+            parameters.append(source)
+        if text:
+            filters.append("LOWER(r.payload) LIKE ? ESCAPE '!'")
+            parameters.append("%" + text.lower().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%")
+        where = " AND ".join([date_clause, *filters])
         rows = self.connection.execute(
             """SELECT d.id, d.source_key, d.source_document_identifier, d.external_id,
                       d.publication_date, d.source_metadata AS document_metadata,
@@ -535,9 +562,9 @@ class Archive(Lifecycle, Analysis):
                       t.request_url, t.retrieved_at, t.sha256, t.source_metadata
                FROM source_documents d JOIN source_revisions r ON r.source_document_id=d.id
                JOIN retrievals t ON t.id=r.retrieval_id
-               WHERE {} AND r.revision=(SELECT MAX(revision) FROM source_revisions """.format(date_clause) +
-            "WHERE source_document_id=d.id) ORDER BY d.publication_date DESC, d.id DESC LIMIT ?",
-            (start.isoformat(), end.isoformat(), limit),
+               WHERE {} AND r.revision=(SELECT MAX(revision) FROM source_revisions """.format(where) +
+            "WHERE source_document_id=d.id) ORDER BY d.publication_date IS NULL, d.publication_date DESC, d.id DESC LIMIT ? OFFSET ?",
+            (*parameters, limit, offset),
         )
         return [self._decode(row) for row in rows]
 

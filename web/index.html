@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuantLab Research</title>
+<link rel="stylesheet" href="./style.css">
+<script defer src="./auth0.js"></script>
+<script type="module" src="./start.mjs"></script>
+</head>
+<body>
+<aside>
+  <a class="brand" href="#overview">QUANTLAB <span>RESEARCH PLATFORM</span></a>
+  <nav aria-label="Workspace"></nav>
+  <p class="muted">Markets and policy</p>
+</aside>
+<main>
+  <header><span>RESEARCH WORKSPACE</span><button id="disconnect" hidden>Disconnect</button></header>
+  <section id="session">
+    <h1>Connect to QuantLab</h1>
+    <p>Sign in to browse the archive and access your research workspace.</p>
+    <button id="sign-in" disabled>Sign in</button>
+  </section>
+  <p id="status" role="status" aria-live="polite"></p>
+  <section id="workspace"></section>
+</main>
+</body>
+</html>

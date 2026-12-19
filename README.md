@@ -1,6 +1,10 @@
 # QuantLab
 
-The [QuantLab Intelligence design and local archive guide](docs/intelligence_architecture.md) covers Federal Register backfill, evidence history, policy timelines, AI analysis and review, and local archive search. The deterministic mock provider runs without credentials.
+The [QuantLab Intelligence design and local archive guide](docs/intelligence_architecture.md) covers Federal Register backfill, evidence history, policy timelines, AI analysis and review, and local archive search. The deterministic mock provider runs without credentials. See the [hosted architecture](docs/hosted_architecture.md) and [deployment roadmap](docs/deployment_roadmap.md) for the proposed cloud setup.
+
+The intelligence CLI uses SQLite by default. The optional PostgreSQL backend and SQLite import are documented in the [archive setup and migration guide](docs/hosted_architecture.md#local-postgresql-setup-and-archive-import).
+
+For the local authenticated API, install `requirements-api.txt`, configure the identity issuer and role map, and run `PYTHONPATH=python-research python3 -m uvicorn intelligence.api:create_app --factory --host 127.0.0.1 --port 8766 --no-proxy-headers --no-access-log`. This API and the authenticated fixture use the same port, so run one at a time. See the [API guide](docs/api.md).
 
 QuantLab is an open-source quantitative research project for exploring financial models with clear mathematics, reproducible experiments, and carefully tested code. It is intended as both an educational portfolio project and a useful personal research tool.
 
@@ -143,9 +147,13 @@ open work/quantlab_dashboard.html
 
 This optional generated HTML workspace provides a multi-variable data explorer and historical risk benchmark view. A browser-local CSV can be opened without uploading it. Its legacy GBM panel is retained for exploration; its JavaScript simulation uses a different seeded random-number generator from the C++ engine. For quantitative research and reproducible C++ simulations, use the local research dashboard below.
 
+## Intelligence web workspace
+
+Run the local signed-token fixture with `PYTHONPATH=python-research:python-research/tests .venv/bin/python web/dev_fixture.py` after installing `requirements-api.txt`. Open [the intelligence workspace](http://127.0.0.1:8766). See the [frontend guide](docs/frontend.md) for archive connectivity, authentication, testing and packaging.
+
 ## Interactive research dashboard
 
-For the planned portfolio optimization work, create a local environment with Python 3.9 and install the pinned numerical dependencies:
+To run portfolio optimization, create a local environment with Python 3.9 and install the pinned numerical dependencies:
 
 ```bash
 python3 -m venv .venv
@@ -173,3 +181,13 @@ The builder currently selects from the 25 published value-weighted size/book-to-
 Architecture: `dashboard.html` handles controls and charts, `dashboard_server.py` loads the existing local archives and invokes portfolio, risk, tail-risk, regression, and attribution APIs, while `cpp-engine` remains responsible for Monte Carlo paths and terminal samples. Existing command-line research workflows remain available and unchanged.
 
 Visual walkthrough: the top navigation moves between **Overview**, **Portfolio Builder**, **Risk Analysis**, **Factor Analysis**, and **Monte Carlo**. The overview pairs a compounded wealth curve with volatility, drawdown, and VaR/ES cards. Risk and factor pages pair labeled tables with dated charts; the Monte Carlo page puts its parameter controls above C++-generated paths and a terminal-price histogram.
+
+## Render intelligence pilot
+
+See the [deployment runbook](docs/render_deployment.md) for the proposed Blueprint, local and hosted verification, environment configuration, and approved archive migration.
+
+## Unified quantitative research
+
+The authenticated intelligence website now also includes the [quantitative workspace](docs/quantitative_workspace.md), with C++ simulations, portfolio construction and optimization, factor models, risk and backtesting. Use the existing local fixture on port 8766 to explore both workspaces together.
+
+The [release readiness report](docs/release_readiness.md) records the local verification and the remaining Linux, Auth0 and Render gates.
