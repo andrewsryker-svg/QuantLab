@@ -5,7 +5,7 @@ COPY python-research/dashboard.html python-research/quantitative.css python-rese
 RUN sh /build/web/build.sh /build/dist
 
 FROM python:3.12-slim AS engine
-RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ make && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY CMakeLists.txt ./
 COPY cpp-engine/ ./cpp-engine/
