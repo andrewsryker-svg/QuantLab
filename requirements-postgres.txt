@@ -1,0 +1,2 @@
+# Optional PostgreSQL support for the intelligence archive.
+psycopg[binary]>=3.2,<4
