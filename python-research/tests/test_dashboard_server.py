@@ -3,11 +3,27 @@ from pathlib import Path
 import sys
 import unittest
 import json
-from unittest.mock import patch
+from io import BytesIO
+from unittest.mock import Mock, patch
+from zipfile import BadZipFile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import dashboard_server
 
 class DashboardTests(unittest.TestCase):
+    def test_local_dashboard_returns_json_for_unavailable_snapshots(self):
+        handler = object.__new__(dashboard_server.Handler)
+        handler.respond = Mock()
+        handler.path = '/api/assets'
+        with patch('dashboard_server.assets_metadata', side_effect=BadZipFile):
+            handler.do_GET()
+        self.assertEqual(handler.respond.call_args.args[0], 503)
+        handler.path = '/api/research'
+        handler.headers = {'Content-Length': '2'}
+        handler.rfile = BytesIO(b'{}')
+        with patch('dashboard_server.research', side_effect=FileNotFoundError):
+            handler.do_POST()
+        self.assertEqual(handler.respond.call_args.args[0], 503)
+
     def test_optimization_api_and_invalid_assets(self):
         report=dashboard_server.optimize_dashboard({'holdings':[0,24], 'method':'minimum_variance'})
         self.assertTrue(report['optimization']['success'])
