@@ -1,0 +1,62 @@
+databases:
+  - name: quantlab-pilot-db
+    plan: 0.1c-256mb
+    postgresMajorVersion: "17"
+    region: ohio
+    databaseName: quantlab
+    diskSizeGB: 1
+    ipAllowList: []
+services:
+  - name: quantlab-pilot
+    type: web
+    runtime: docker
+    region: ohio
+    plan: 0.5c-512mb
+    autoDeployTrigger: 'off'
+    healthCheckPath: /api/v1/ready
+    preDeployCommand: python -m intelligence.pilot init
+    envVars:
+      - key: QUANTLAB_POSTGRES_DSN
+        fromDatabase:
+          name: quantlab-pilot-db
+          property: connectionString
+      - key: QUANTLAB_PUBLIC_ORIGIN
+        sync: false
+      - key: QUANTLAB_AUTH0_CLIENT_ID
+        sync: false
+      - key: QUANTLAB_OIDC_ISSUER
+        sync: false
+      - key: QUANTLAB_OIDC_JWKS_URL
+        sync: false
+      - key: QUANTLAB_OIDC_AUDIENCE
+        sync: false
+      - key: QUANTLAB_API_ROLES
+        sync: false
+  - name: quantlab-intelligence-worker
+    type: worker
+    runtime: docker
+    region: ohio
+    plan: 0.5c-512mb
+    numInstances: 1
+    autoDeployTrigger: 'off'
+    dockerCommand: python -m intelligence.pilot worker
+    envVars:
+      - key: QUANTLAB_POSTGRES_DSN
+        fromDatabase:
+          name: quantlab-pilot-db
+          property: connectionString
+  - name: quantlab-federal-register
+    type: cron
+    runtime: docker
+    region: ohio
+    plan: 0.5c-512mb
+    autoDeployTrigger: 'off'
+    schedule: "15 14 * * *"
+    dockerCommand: python -m intelligence.pilot ingest
+    envVars:
+      - key: QUANTLAB_POSTGRES_DSN
+        fromDatabase:
+          name: quantlab-pilot-db
+          property: connectionString
+      - key: QUANTLAB_INGEST_START
+        sync: false
