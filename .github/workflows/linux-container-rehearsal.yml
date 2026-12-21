@@ -34,19 +34,9 @@ jobs:
           load: true
           push: false
           build-args: QUANTLAB_FETCH_FRENCH_DATA=0
-          cache-from: type=gha,scope=quantlab-linux
-          cache-to: type=gha,scope=quantlab-linux,mode=max,ignore-error=true
       - name: Rehearse image, PostgreSQL, and both APIs
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/quantlab-logs"
           bash scripts/ci/rehearse-image.sh quantlab:ci "$RUNNER_TEMP/quantlab-logs" \
             2>&1 | tee "$RUNNER_TEMP/quantlab-logs/rehearsal.log"
-      - name: Retain diagnostics
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: quantlab-rehearsal-logs
-          path: ${{ runner.temp }}/quantlab-logs/
-          if-no-files-found: ignore
-          retention-days: 7

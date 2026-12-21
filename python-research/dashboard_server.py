@@ -3,6 +3,7 @@
 from __future__ import annotations
 import json, subprocess, os
 import math
+from datetime import date
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,6 +31,18 @@ def observations(path):
 def snapshot(default):
     folder = os.environ.get("QUANTLAB_MARKET_DATA_DIR")
     return Path(folder) / default.name if folder else default
+
+def selected_portfolios(p):
+    start = date.fromisoformat(p['start_date']) if p.get('start_date') else date.min
+    end = date.fromisoformat(p['end_date']) if p.get('end_date') else date.max
+    if start > end:
+        raise ValueError('Start date must precede end date.')
+    rows = observations(snapshot(PORTFOLIO_ARCHIVE))
+    rows = [(day, row) for day, row in rows if start <= day <= end]
+    limit = p.get('_max_observations')
+    if limit is not None and len(rows) > limit:
+        raise ValueError(f'Selected history exceeds {limit} observations. Choose a shorter date range or run locally.')
+    return rows
 
 def assets_metadata():
     portfolios, factors = snapshot(PORTFOLIO_ARCHIVE), snapshot(FF5_ARCHIVE)
@@ -91,7 +104,7 @@ def build_portfolio(p,policy=None):
         raise ValueError('Asset selections must be valid portfolio identifiers.')
     if len(set(chosen))!=len(chosen): raise ValueError('Each selected portfolio may appear only once.')
     if policy not in ('daily','buy_and_hold'): raise ValueError('Policy must be daily or buy_and_hold.')
-    portfolios = observations(snapshot(PORTFOLIO_ARCHIVE))
+    portfolios = selected_portfolios(p)
     assets=[AssetReturns(LABELS[i],[(d,r[i]) for d,r in portfolios]) for i in chosen]
     portfolio=portfolio_returns(Portfolio(list(zip([LABELS[i] for i in chosen],weights)),policy),assets)
     return portfolio,assets,weights
@@ -124,7 +137,7 @@ def research(p):
             'alpha':attribution.totals.alpha,'factors':attribution.totals.factors,'residual':attribution.totals.residual,
             'reconciliation_error':attribution.totals.reconciliation_error},
             'records':[{'date':r.day.isoformat(),'actual':r.actual_return,'predicted':r.predicted_return,'rf':r.risk_free,'alpha':r.alpha,'factors':r.factors,'residual':r.residual} for r in attribution.records[::max(1,len(attribution.records)//500)]]},
-            'rolling':rolling(portfolio,model,factors)}
+            'rolling':rolling(portfolio,model,factors,max_windows=p.get('_max_rolling_windows'))}
 
 def compare_rebalancing(p):
     """Compare target-weight daily rebalancing with buy-and-hold drift."""
@@ -144,7 +157,7 @@ def optimize_dashboard(p):
     chosen=p.get('holdings',[])
     if not isinstance(chosen,list) or not chosen or any(not isinstance(i,int) or isinstance(i,bool) or i<0 or i>=len(LABELS) for i in chosen) or len(set(chosen))!=len(chosen):
         raise ValueError('Select unique valid assets.')
-    portfolios = observations(snapshot(PORTFOLIO_ARCHIVE))
+    portfolios = selected_portfolios(p)
     assets=[AssetReturns(LABELS[i],[(d,row[i]) for d,row in portfolios]) for i in chosen]
     method=p.get('method','minimum_variance')
     bounds={'minimum':p.get('minimum'), 'maximum':p.get('maximum')}
@@ -153,7 +166,7 @@ def optimize_dashboard(p):
     if method=='target_return': options['target']=p.get('target')
     if method=='maximum_sharpe': options['risk_free_rate']=p.get('risk_free_rate',0.0)
     report=evaluate_holdout(assets, training_fraction=p.get('training_fraction',.7), method=method, **options)
-    frontier=efficient_frontier(report.estimates, points=8, **bounds)
+    frontier=efficient_frontier(report.estimates, points=p.get('frontier_points',8), **bounds)
     rf=p.get('risk_free_rate',0.0)
     rf=_number(rf,'risk_free_rate')
     def serial_result(item):
@@ -185,7 +198,7 @@ def optimize_dashboard(p):
             'frontier':[serial_result(item) for item in frontier], 'minimum_variance':serial_result(gmv),
             'maximum_sharpe':sharpe, 'comparisons':comparisons}
 
-def rolling(portfolio,model,factors=None):
+def rolling(portfolio,model,factors=None,*,max_windows=None):
     from factor_regression import rolling_window_analysis
     lookup={f.day:f for f in (factors if factors is not None else observations(snapshot(FF5_ARCHIVE)))}
     days=[];ys=[];xs=[];count={'CAPM':1,'FF3':3,'FF5':5}[model]
@@ -194,6 +207,8 @@ def rolling(portfolio,model,factors=None):
         if f: days.append(o.day);ys.append(o.portfolio_return-f.risk_free);xs.append([f.market_excess,f.smb,f.hml,f.rmw,f.cma][:count])
     win=min(1260,len(days)-2)
     if win<count+2:return []
+    if max_windows is not None and len(range(win,len(days),max(1,win//5))) > max_windows:
+        raise ValueError(f'Rolling regression exceeds {max_windows} windows. Choose a shorter date range or run locally.')
     res=rolling_window_analysis(days,ys,xs,window=win,predictor_names=('MKT-RF','SMB','HML','RMW','CMA')[:count],step=max(1,win//5))
     return [{'date':x['forecast_date'].isoformat(),'coefficients':[e.value for e in x['estimates']]} for x in res['records']]
 

@@ -1,5 +1,7 @@
 # QuantLab release readiness
 
+> Historical 7K audit. The paid deployment topology described below has been superseded by the [zero-cost operations runbook](zero_cost_operations.md). The merged baseline passed Linux CI, but the revised free-tier rehearsal must run again before hosted acceptance.
+
 The 7D–7J working tree passed the local functional and integration checks below. It is ready for a Linux container rehearsal. Production release is gated on that rehearsal, real Auth0 authentication and Render operational verification. The audited baseline is `df4a0eed55a3797f0dd077eaa89826ad25feb8a2` on `main`. Local and remote-tracking refs matched. No files were staged, committed, pushed or deleted.
 
 ## Complete change inventory

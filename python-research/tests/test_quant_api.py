@@ -61,6 +61,72 @@ class QuantApiTests(ApiFixture, unittest.TestCase):
         self.assertEqual(len(expected["paths"][0]), 13)
         self.assertEqual(expected["paths"][0][0], 125)
 
+    def test_hosted_limits_reject_expensive_requests_before_spawn(self):
+        with patch.dict(os.environ, {"QUANTLAB_HOSTED_LIMITS": "true"}), \
+                patch("intelligence.quant_api.isolated_research") as run, self.client(self.factory) as client:
+            headers = self.headers("researcher")
+            for path, payload in (("monte-carlo", {"simulations": 2001}),
+                                  ("monte-carlo", {"steps": 64}),
+                                  ("optimize", {"holdings": list(range(9))}),
+                                  ("optimize", {"holdings": [0, 1], "frontier_points": 9})):
+                result = client.post("/api/v1/quant/" + path, headers=headers, json=payload)
+                self.assertEqual(result.status_code, 422, result.text)
+                self.assertEqual(result.json()["error"]["code"], "hosted_limit")
+            run.assert_not_called()
+
+    def test_selected_history_rejects_excess_without_truncating(self):
+        from datetime import date
+        rows = [(date(2020, 1, day), [0.01] * 25) for day in range(1, 5)]
+        with patch.object(dashboard_server, "observations", return_value=rows):
+            with self.assertRaisesRegex(ValueError, "exceeds 2 observations"):
+                dashboard_server.selected_portfolios({"_max_observations": 2})
+            self.assertEqual(dashboard_server.selected_portfolios({"start_date": "2020-01-02",
+                "end_date": "2020-01-03", "_max_observations": 2}), rows[1:3])
+
+    def test_hosted_shared_slot_blocks_other_heavy_operation(self):
+        from fastapi.responses import JSONResponse
+        started, release = Event(), Event()
+        def blocked(*args):
+            started.set()
+            release.wait(5)
+            return JSONResponse({"seed": 42})
+        with patch.dict(os.environ, {"QUANTLAB_HOSTED_LIMITS": "true"}), \
+                patch("intelligence.quant_api.isolated_research", side_effect=blocked), self.client(self.factory) as client:
+            headers = self.headers("researcher")
+            running = Thread(target=lambda: client.post("/api/v1/quant/monte-carlo", headers=headers, json={}))
+            running.start()
+            try:
+                self.assertTrue(started.wait(5))
+                self.assertEqual(client.post("/api/v1/quant/optimize", headers=headers, json={"holdings": [0]}).status_code, 429)
+            finally:
+                release.set()
+                running.join(5)
+
+    def test_hosted_timeout_kills_entire_process_group(self):
+        from subprocess import TimeoutExpired
+        from intelligence.quant_api import isolated_research, hosted_limits
+        import signal
+        with patch.dict(os.environ, {"QUANTLAB_HOSTED_LIMITS": "true"}), \
+                patch("intelligence.quant_api.subprocess.Popen") as popen, \
+                patch("intelligence.quant_api.os.killpg") as kill:
+            child = popen.return_value.__enter__.return_value
+            child.pid = 1234
+            child.communicate.side_effect = [TimeoutExpired("worker", 40), ("", "")]
+            response = isolated_research("research", {}, hosted_limits())
+            self.assertEqual(response.status_code, 504)
+            kill.assert_called_once_with(1234, signal.SIGKILL)
+            self.assertEqual(child.communicate.call_count, 2)
+            self.assertNotIn("QUANTLAB_POSTGRES_DSN", popen.call_args.kwargs["env"])
+
+    def test_rolling_windows_over_limit_are_rejected(self):
+        from datetime import date, timedelta
+        from types import SimpleNamespace
+        days = [date(2020, 1, 1) + timedelta(days=i) for i in range(400)]
+        portfolio = SimpleNamespace(observations=[SimpleNamespace(day=day, portfolio_return=.01) for day in days])
+        factors = [SimpleNamespace(day=day, risk_free=0, market_excess=.01, smb=0, hml=0, rmw=0, cma=0) for day in days]
+        with self.assertRaisesRegex(ValueError, "exceeds 0 windows"):
+            dashboard_server.rolling(portfolio, "CAPM", factors, max_windows=0)
+
     def test_simulation_slot_keeps_archive_available(self):
         started, release = Event(), Event()
 
