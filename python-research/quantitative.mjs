@@ -2,7 +2,15 @@ export function mountQuantitative(root, request, signal) {
 const $=id=>root.getElementById(id);
 const charts = new Map();
 let frontierResult, monteResult;const fmt=(x,n=2)=>x==null?'—':Number(x).toLocaleString(undefined,{maximumFractionDigits:n,minimumFractionDigits:n});const pct=x=>x==null?'—':(100*x).toFixed(2)+'%';
+const dates = document.createElement('div');
+dates.className = 'toolbar';
+dates.innerHTML = '<div class="field"><label for="researchStart">Research start (optional)</label><input id="researchStart" type="date"></div><div class="field"><label for="researchEnd">Research end (optional)</label><input id="researchEnd" type="date"></div><span class="hint">Applies to portfolio, risk, factors and optimization. Hosted research may require a shorter history.</span>';
+$('builder').querySelector('.toolbar').after(dates);
 async function api(path, data) {
+  if (data && ['/api/research', '/api/compare', '/api/optimize'].includes(path)) {
+    if ($('researchStart').value) data.start_date = $('researchStart').value;
+    if ($('researchEnd').value) data.end_date = $('researchEnd').value;
+  }
   return request(path.replace(/^\/api/, ''), data, signal);
 }
 function select(page) {

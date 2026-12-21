@@ -361,7 +361,7 @@ class Analysis:
                           WHERE job_id=? AND attempt=?""",
                        (now, state, error, None if usage is None else _dump(usage), job_id, attempt))
             if state == "succeeded":
-                db.execute("INSERT INTO ai_analyses VALUES (NULL, ?, NULL, ?, ?)", (job_id, output, now))
+                db.execute("INSERT INTO ai_analyses (job_id, output, created_at) VALUES (?, ?, ?)", (job_id, output, now))
         return self.analysis_jobs(job_id)[0]
 
     def retry_analysis(self, job_id, *, interrupted=False):

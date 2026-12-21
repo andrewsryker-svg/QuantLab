@@ -30,7 +30,21 @@ def open_archive(*, initialize=False):
     dsn = os.environ["QUANTLAB_POSTGRES_DSN"]
     if not dsn.strip():
         raise ValueError("Configure the pilot PostgreSQL connection")
-    return Archive(postgres_dsn=dsn, initialize=initialize)
+    if os.getenv("QUANTLAB_REQUIRE_VERIFIED_DB_TLS") == "true":
+        from psycopg.conninfo import conninfo_to_dict
+        connection = conninfo_to_dict(dsn)
+        if connection.get("sslmode", os.getenv("PGSSLMODE")) != "verify-full":
+            raise ValueError("Hosted archive requires verified PostgreSQL TLS")
+        if "-pooler" in connection.get("host", ""):
+            raise ValueError("Hosted archive requires a direct PostgreSQL connection")
+    archive = Archive(postgres_dsn=dsn, initialize=initialize)
+    if not initialize:
+        try:
+            archive.connection.raw("SELECT 1 FROM quantlab_pilot_state LIMIT 0")
+        except BaseException:
+            archive.connection.close()
+            raise
+    return archive
 
 
 def initialize():
@@ -87,30 +101,64 @@ def ingest_once(archive, source, through, initial):
         return result
 
 
-def work(archive, stop, interval=10):
+def work(archive, stop, interval=10, *, max_jobs=None, storage_limit=None):
     with exclusive(archive, WORKER_LOCK) as acquired:
         if not acquired:
             log("worker_skipped_locked")
             return
         db = archive.connection
-        for row in db.raw("SELECT id FROM ai_jobs WHERE status='running' ORDER BY id"):
+        for row in db.raw("SELECT id FROM ai_jobs WHERE status='running' AND provider='mock' ORDER BY id"):
             state = archive.retry_analysis(row["id"], interrupted=True)
             log("worker_recovered_job", job_id=row["id"], status=state)
-        for row in db.raw("SELECT id FROM ai_jobs WHERE status='retryable' AND provider='mock' ORDER BY id"):
+        retry_sql = "SELECT id FROM ai_jobs WHERE status='retryable' AND provider='mock' ORDER BY id"
+        retry_rows = db.raw(retry_sql + " LIMIT %s", (max_jobs,)) if max_jobs else db.raw(retry_sql)
+        for row in retry_rows:
             archive.retry_analysis(row["id"])
         log("worker_started")
-        while not stop.is_set():
+        completed = 0
+        while not stop.is_set() and (max_jobs is None or completed < max_jobs):
+            if storage_limit is not None:
+                check_storage(archive, storage_limit)
             mark(archive, "worker", "polling")
-            job = archive.process_analysis({"mock": MockProvider()})
+            if max_jobs is None:
+                job = archive.process_analysis({"mock": MockProvider()})
+            else:
+                row = db.raw("SELECT id FROM ai_jobs WHERE status='pending' AND provider='mock' ORDER BY id LIMIT 1").fetchone()
+                job = archive.process_analysis({"mock": MockProvider()}, job_id=row[0]) if row else None
             if job is None:
+                if max_jobs is not None:
+                    break
                 stop.wait(interval)
                 continue
+            completed += 1
             log("analysis_completed", job_id=job["id"], status=job["status"])
             if job["status"] == "retryable":
+                if max_jobs is not None:
+                    continue
                 stop.wait(interval)
                 if not stop.is_set():
                     archive.retry_analysis(job["id"])
         mark(archive, "worker", "stopped")
+        log("worker_completed", attempts=completed)
+
+
+def check_storage(archive, limit):
+    size = archive.connection.raw("SELECT pg_database_size(current_database())").fetchone()[0]
+    if size >= limit:
+        log("archive_storage_threshold", bytes=size, limit_bytes=limit)
+        raise ValueError("Archive storage safety threshold reached")
+
+
+class BoundedSource:
+    """Check archive growth before storing each page."""
+    def __init__(self, adapter, archive, limit):
+        self.adapter, self.archive, self.limit = adapter, archive, limit
+        self.source = adapter.source
+
+    def pages(self, start, end):
+        for page in self.adapter.pages(start, end):
+            check_storage(self.archive, self.limit)
+            yield page
 
 
 def operational_status(archive):
@@ -172,24 +220,45 @@ def create_app():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["init", "ingest", "worker"])
+    parser.add_argument("operation", choices=["init", "ingest", "worker", "worker-once"])
+    parser.add_argument("--max-jobs", type=int, default=1)
     args = parser.parse_args()
     try:
         if args.operation == "init":
             initialize()
             log("archive_initialized")
             return
+        enabled = os.getenv("QUANTLAB_PILOT_BACKGROUND_ENABLED", "true").lower()
+        if enabled not in ("true", "false"):
+            raise ValueError("Configure QUANTLAB_PILOT_BACKGROUND_ENABLED as true or false")
+        stop = Event()
+        if not 1 <= args.max_jobs <= 10:
+            raise ValueError("Maximum jobs must be between 1 and 10")
+        if args.operation in ("worker", "worker-once"):
+            signal.signal(signal.SIGTERM, lambda *_: stop.set())
+            signal.signal(signal.SIGINT, lambda *_: stop.set())
+        if enabled == "false":
+            log("pilot_background_disabled", operation=args.operation)
+            if args.operation == "worker":
+                stop.wait()
+            return
         with open_archive() as archive:
+            limit = int(os.getenv("QUANTLAB_ARCHIVE_STORAGE_LIMIT_BYTES", "0"))
+            if limit < 0:
+                raise ValueError("Invalid archive storage limit")
+            if limit:
+                check_storage(archive, limit)
             if args.operation == "ingest":
                 from .federal_register import FederalRegister
                 through = datetime.now(ZoneInfo("America/New_York")).date() - timedelta(days=1)
                 initial = date.fromisoformat(os.environ["QUANTLAB_INGEST_START"])
-                ingest_once(archive, FederalRegister(), through, initial)
+                source = FederalRegister()
+                if limit:
+                    source = BoundedSource(source, archive, limit)
+                ingest_once(archive, source, through, initial)
             else:
-                stop = Event()
-                signal.signal(signal.SIGTERM, lambda *_: stop.set())
-                signal.signal(signal.SIGINT, lambda *_: stop.set())
-                work(archive, stop)
+                work(archive, stop, max_jobs=args.max_jobs if args.operation == "worker-once" else None,
+                     storage_limit=limit or None)
     except Exception as failure:
         log("pilot_operation_failed", operation=args.operation, error_type=type(failure).__name__)
         raise SystemExit(1) from None

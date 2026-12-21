@@ -26,6 +26,9 @@ __pycache__/
 *.sqlite3-*
 *.db
 *.db-*
+*.dump
+*.dump.sha256
+*.pgdump
 
 # macOS
 .DS_Store

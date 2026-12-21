@@ -15,7 +15,7 @@ FROM python:3.12-slim
 ENV PYTHONPATH=/opt/quantlab/python-research PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PGSSLMODE=require \
     QUANTLAB_ENGINE=/opt/quantlab/bin/quantlab OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 WORKDIR /opt/quantlab
-RUN apt-get update && apt-get install -y --no-install-recommends tzdata libstdc++6 libgcc-s1 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata libstdc++6 libgcc-s1 && rm -rf /var/lib/apt/lists/*
 COPY requirements-api.txt requirements-postgres.txt requirements-optimization.txt ./
 RUN pip install --no-cache-dir -r requirements-api.txt -r requirements-postgres.txt -r requirements-optimization.txt
 COPY python-research/*.py ./python-research/

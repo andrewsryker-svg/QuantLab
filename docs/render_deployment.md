@@ -1,5 +1,7 @@
 # Render intelligence pilot
 
+> Historical paid pilot runbook, superseded by [zero-cost operations](zero_cost_operations.md). The current `render.yaml` contains only a Free web service. The paid service topology described below is retained for reference and must not be provisioned under QuantLab's $0 budget.
+
 The Blueprint proposes one Ohio web service, one background worker, one Federal Register cron job and a private PostgreSQL 17 database. The web image serves the unified frontend and FastAPI from one HTTPS origin, including the quantitative workspace and its existing Python and C++ engine. The separate standalone dashboard remains available locally. Nothing in this guide requires a local service to stay running after a hosted pilot is verified.
 
 ## Provisioning and cost
@@ -21,7 +23,8 @@ The compute estimate is **about $21/month** at the cron minimum. Budget up to $0
 - Set `QUANTLAB_OIDC_ISSUER`, `QUANTLAB_OIDC_JWKS_URL`, `QUANTLAB_OIDC_AUDIENCE`, `QUANTLAB_AUTH0_CLIENT_ID`, and `QUANTLAB_API_ROLES`. Register the public origin plus `/` for Auth0 callback and logout, and the origin without the slash in Allowed Web Origins. Use a dedicated RS256 API audience, rotating refresh and offline access. Store only public SPA settings in browser responses.
 - Render injects `QUANTLAB_POSTGRES_DSN` from the internal connection string for each process. Docker sets `PGSSLMODE=require` for encrypted private connections. Render internal certificates do not support hostname verification. Keep external access disabled and use the direct internal URL so session advisory locks stay bound to the same connection. [Render internal connections](https://render.com/docs/postgresql-creating-connecting)
 - Set `QUANTLAB_INGEST_START` to the earliest desired publication date in ISO format. Start near the present for a small first run. The daily schedule is 14:15 UTC. Each run handles up to seven publication dates through yesterday in America/New_York. It rechecks two completed dates and advances the persistent checkpoint only after all pages succeed. Historical catch-up progresses in bounded steps. Long-delayed corrections outside the overlap require an explicit date-bounded operator backfill.
-- The initializer `python -m intelligence.pilot init` creates or checks the archive schema and creates the pilot status table. `/api/v1/ready` checks the database and archive schema. `/api/v1/health` indicates the HTTP process is alive. Do not enable cron against a destination reserved for an approved import until the import and verification finish.
+- The Blueprint starts the worker and cron with `QUANTLAB_PILOT_BACKGROUND_ENABLED=false`. They perform no database work until an operator explicitly sets the value to true and successfully deploys each service. The idle worker still incurs compute charges. Recheck the flag after a Blueprint sync. Existing local and CI invocations retain their default enabled behavior.
+- The initializer `python -m intelligence.pilot init` creates or checks the archive schema and creates the pilot status table. `/api/v1/ready` checks the database, archive schema and pilot status table. `/api/v1/health` indicates the HTTP process is alive. Do not enable cron against a destination reserved for an approved import until the import and verification finish.
 
 ## Background work and failure recovery
 

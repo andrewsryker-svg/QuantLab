@@ -1,6 +1,9 @@
 """Optional real PostgreSQL integration tests against disposable databases."""
 from pathlib import Path
 import os
+import hashlib
+import shutil
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -59,6 +62,55 @@ class PostgresArchiveTests(unittest.TestCase):
             self.assertTrue(all(row["sqlite"] == row["postgresql"] and row["sqlite"]["count"] == 0
                                 for row in report["tables"].values()))
             self.assertEqual(import_sqlite(self.path, dest, verify_only=True)["mode"], "verified")
+
+    @unittest.skipUnless(shutil.which("pg_dump") and shutil.which("pg_restore"), "PostgreSQL backup client tools unavailable")
+    def test_logical_backup_checksum_and_restore(self):
+        import psycopg
+        from psycopg import sql
+        from psycopg.conninfo import conninfo_to_dict, make_conninfo
+        from intelligence.import_archive import _digest
+        from intelligence import pilot
+
+        with patch.dict(os.environ, {"QUANTLAB_POSTGRES_DSN": self.dsn}):
+            pilot.initialize()
+            with pilot.open_archive() as source:
+                ingest(source)
+                ingest(source, abstract="Updated fixture")
+                source.enqueue_analysis(1)
+                source.process_analysis()
+                pilot.mark(source, "ingestion", "succeeded", "2024-01-01")
+
+        def digest(dsn):
+            with Archive(postgres_dsn=dsn, initialize=False) as archive:
+                return {table: _digest(table, sorted((tuple(row.values()) for row in archive.connection.raw(
+                    f'SELECT * FROM "{table}"')), key=repr))
+                    for table in (*TABLES, "quantlab_schema", "quantlab_pilot_state")}
+
+        def environment(dsn):
+            settings = conninfo_to_dict(dsn)
+            keys = {"host": "PGHOST", "port": "PGPORT", "user": "PGUSER", "dbname": "PGDATABASE",
+                    "password": "PGPASSWORD", "sslmode": "PGSSLMODE"}
+            return {**os.environ, **{target: settings[key] for key, target in keys.items() if key in settings}}
+
+        expected = digest(self.dsn)
+        backup = self.path.with_suffix(".dump")
+        subprocess.run(["pg_dump", "--format=custom", "-Z0", "--no-owner", "--no-acl", "--file", str(backup)],
+                       env=environment(self.dsn), check=True, capture_output=True)
+        checksum = hashlib.sha256(backup.read_bytes()).hexdigest()
+        copy = backup.with_suffix(".copy")
+        shutil.copyfile(backup, copy)
+        self.assertEqual(hashlib.sha256(copy.read_bytes()).hexdigest(), checksum)
+        base = os.environ["QUANTLAB_TEST_POSTGRES_DSN"]
+        admin = psycopg.connect(base, autocommit=True)
+        self.addCleanup(admin.close)
+        target = "quantlab_restore_" + uuid4().hex
+        name = sql.Identifier(target)
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(name))
+        self.addCleanup(admin.execute, sql.SQL("DROP DATABASE {}").format(name))
+        destination = make_conninfo(base, dbname=target)
+        subprocess.run(["pg_restore", "--exit-on-error", "--no-owner", "--no-acl", "--dbname", target, str(copy)],
+                       env=environment(destination), check=True, capture_output=True)
+        self.assertEqual(digest(destination), expected)
 
     def test_write_lock_and_single_running_job_across_connections(self):
         from intelligence.providers import MockProvider
