@@ -6,12 +6,13 @@ import json
 import os
 from pathlib import Path
 import signal
-from threading import Event
-from urllib.parse import urlsplit
+from threading import BoundedSemaphore, Event
 from zoneinfo import ZoneInfo
 
 from .providers import MockProvider
 from .storage import Archive
+from .production_config import validate, verified_dsn
+from .postgres import PostgresError
 
 INGEST_LOCK = 7160701
 WORKER_LOCK = 7160702
@@ -31,12 +32,7 @@ def open_archive(*, initialize=False):
     if not dsn.strip():
         raise ValueError("Configure the pilot PostgreSQL connection")
     if os.getenv("QUANTLAB_REQUIRE_VERIFIED_DB_TLS") == "true":
-        from psycopg.conninfo import conninfo_to_dict
-        connection = conninfo_to_dict(dsn)
-        if connection.get("sslmode", os.getenv("PGSSLMODE")) != "verify-full":
-            raise ValueError("Hosted archive requires verified PostgreSQL TLS")
-        if "-pooler" in connection.get("host", ""):
-            raise ValueError("Hosted archive requires a direct PostgreSQL connection")
+        dsn = verified_dsn(dsn, os.environ)
     archive = Archive(postgres_dsn=dsn, initialize=initialize)
     if not initialize:
         try:
@@ -174,21 +170,31 @@ def operational_status(archive):
     }
 
 
+def bounded_archive_factory(factory):
+    slots = BoundedSemaphore(4)
+
+    @contextmanager
+    def connect():
+        if not slots.acquire(blocking=False):
+            raise PostgresError("Archive connection capacity reached")
+        try:
+            with factory() as archive:
+                yield archive
+        finally:
+            slots.release()
+
+    return connect
+
+
 def create_app():
     from fastapi.responses import JSONResponse
     from starlette.middleware.trustedhost import TrustedHostMiddleware
     from starlette.staticfiles import StaticFiles
     from .api import create_app as create_api
 
-    issuer = urlsplit(os.environ["QUANTLAB_OIDC_ISSUER"])
-    origin = urlsplit(os.environ["QUANTLAB_PUBLIC_ORIGIN"])
-    if (origin.scheme != "https" or not origin.hostname or origin.username or origin.password or
-            origin.path or origin.query or origin.fragment or origin.port):
-        raise ValueError("Configure an exact HTTPS public origin")
-    client_id = os.environ["QUANTLAB_AUTH0_CLIENT_ID"].strip()
-    if not client_id:
-        raise ValueError("Configure the Auth0 SPA client ID")
-    app = create_api(archive_factory=open_archive, origins=[], operational_status=operational_status)
+    origin, issuer, client_id, audience, tokens = validate(os.environ)
+    app = create_api(tokens=tokens, archive_factory=bounded_archive_factory(open_archive),
+                     origins=[], operational_status=operational_status)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[origin.hostname])
     issuer_origin = "https://" + issuer.netloc
 
@@ -210,7 +216,7 @@ def create_app():
         return JSONResponse({
             "auth0Domain": issuer.hostname,
             "clientId": client_id,
-            "audience": os.environ["QUANTLAB_OIDC_AUDIENCE"],
+            "audience": audience,
             "apiOrigin": origin.geturl(),
         }, headers={"Cache-Control": "no-store"})
 

@@ -1,6 +1,10 @@
 # Local data
 
-QuantLab's research data directory is ignored by Git so raw datasets and API keys are not accidentally committed. The daily Fama/French factor archive is retrieved with:
+QuantLab's raw research datasets are ignored by Git.
+
+**Reuse policy reviewed December 21, 2026:** the [official French Data Library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html) permits academic-style analysis and derived figures but explicitly prohibits redistribution, including in distributed software. The three downloaded ZIP archives and row-level/reconstructable series are for local research only. Do not include them in Git, a container image, CI artifacts or a hosted API. Keep the hosted build fetch flag at `0`. Retain the provenance manifests and attribute the original source. See [the hosted-pilot data policy](../docs/hosted_pilot_checklist.md#e-market-data-rights-and-permitted-demo-scope).
+
+The daily Fama/French factor archive is retrieved locally with:
 
 ```bash
 python3 python-research/fetch_french_factors.py

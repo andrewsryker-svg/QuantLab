@@ -69,7 +69,7 @@ docker run --rm --entrypoint /opt/quantlab/bin/quantlab quantlab:release-audit \
 docker run --rm --entrypoint python quantlab:release-audit -m pip freeze
 ```
 
-Use a disposable PostgreSQL accessible from the container and set the environment in a private file outside Git. The settings are `QUANTLAB_POSTGRES_DSN`, `QUANTLAB_PUBLIC_ORIGIN`, `QUANTLAB_AUTH0_CLIENT_ID`, `QUANTLAB_OIDC_ISSUER`, `QUANTLAB_OIDC_AUDIENCE`, `QUANTLAB_OIDC_JWKS_URL`, and `QUANTLAB_API_ROLES`. The production image sets `PGSSLMODE=require`. Use a TLS-enabled database in the rehearsal. The cron service separately needs `QUANTLAB_INGEST_START`. The web process may optionally use `QUANTLAB_MARKET_DATA_DIR`.
+For the current rehearsal, use the disposable PostgreSQL setup in `scripts/ci/rehearse-image.sh`. The production web service requires the complete configuration in `.env.example`, including verified hostname and certificate TLS and hosted calculation limits. The rehearsal uses an isolated test CA, synthetic issuer and synthetic market data. See [zero-cost operations](zero_cost_operations.md) for the current setup.
 
 ```bash
 docker run --rm --env-file /secure/quantlab-smoke.env quantlab:release-audit \
@@ -97,7 +97,7 @@ Use a signed researcher token from the configured issuer for the protected check
 
 ## Approved data and cost controls
 
-For approved historical research, mount a read-only directory as `QUANTLAB_MARKET_DATA_DIR` or use a separately approved image distribution path. The required inputs are `25_Portfolios_5x5_Daily_TXT.zip` and `F-F_Research_Data_5_Factors_2x3_daily_TXT.zip`. Verify against the two corresponding provenance manifests before transfer. Optionally build with `--build-arg QUANTLAB_FETCH_FRENCH_DATA=1` after approving source terms. This fetches a fresh pair and creates new manifests. Use the read-only snapshot path to reproduce the audited sample byte for byte. Confirm the production asset metadata and run FF5 and optimization after supplying data.
+For private local historical research, use the existing snapshot readers and verify inputs against the corresponding provenance manifests. The production Dockerfile rejects `QUANTLAB_FETCH_FRENCH_DATA=1`; the French Data Library prohibits redistribution in distributed software. The revised hosted rehearsal mounts independently generated synthetic fixtures. See the current [market-data gate](hosted_pilot_checklist.md#e-market-data-rights-and-permitted-demo-scope).
 
 For the independent intelligence archive, follow the [approved snapshot import and backup procedure](render_deployment.md). Create a consistent SQLite v3 backup, use an empty initialized destination, pause hosted writers, run the importer and `--verify-only`, then compare representative hashes and review records before resuming. Retain the original and verify a restore into a separate database. No actual backup retention or restoration can be inferred from the Blueprint.
 
