@@ -24,8 +24,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 ROOT = Path(os.getenv("CI_FIXTURES", "/fixtures"))
-ISSUER = os.getenv("CI_ISSUER", "https://identity.test:8443/")
-AUDIENCE = "quantlab-container-rehearsal"
+ISSUER = os.getenv("CI_ISSUER", "https://identity.test/")
+AUDIENCE = "urn:quantlab:container-rehearsal"
 BASE = "/api/v1"
 ROLES = ("viewer", "researcher", "reviewer", "administrator")
 DAY = date(2024, 1, 3)
@@ -73,6 +73,17 @@ def create_identity():
     (tls / "server.pem").write_bytes(server.public_bytes(serialization.Encoding.PEM))
     save_key(tls / "server-key.pem", server_key)
 
+    database = ROOT / "database"
+    database.mkdir()
+    db_key = private_key()
+    db_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "db.test")])
+    db_cert = (certificate(db_name, db_key, ca_name)
+               .add_extension(x509.SubjectAlternativeName([x509.DNSName("db.test")]), critical=False)
+               .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+               .sign(ca_key, hashes.SHA256()))
+    (database / "server.pem").write_bytes(db_cert.public_bytes(serialization.Encoding.PEM))
+    save_key(database / "server-key.pem", db_key)
+
     jwt_key = private_key()
     public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(jwt_key.public_key()))
     public.update(kid="rehearsal", use="sig", alg="RS256")
@@ -113,7 +124,7 @@ def serve_keys():
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            if self.path != "/jwks.json":
+            if self.path != "/.well-known/jwks.json":
                 self.send_error(404)
                 return
             body = (identity / "jwks.json").read_bytes()
@@ -123,7 +134,7 @@ def serve_keys():
             self.end_headers()
             self.wfile.write(body)
 
-    with HTTPServer((os.getenv("CI_JWKS_HOST", ""), int(os.getenv("CI_JWKS_PORT", "8443"))), Handler) as server:
+    with HTTPServer((os.getenv("CI_JWKS_HOST", ""), int(os.getenv("CI_JWKS_PORT", "443"))), Handler) as server:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(identity / "server.pem", identity / "server-key.pem")
         server.socket = context.wrap_socket(server.socket, server_side=True)

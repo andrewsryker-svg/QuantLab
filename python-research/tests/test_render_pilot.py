@@ -64,7 +64,7 @@ class PilotTests(ApiFixture, unittest.TestCase):
         self.enter_environment = patch.dict(os.environ, {
             "QUANTLAB_POSTGRES_DSN": make_conninfo(base, dbname=name),
             "QUANTLAB_OIDC_ISSUER": "https://identity.example.test/",
-            "QUANTLAB_OIDC_JWKS_URL": "https://identity.example.test/jwks",
+            "QUANTLAB_OIDC_JWKS_URL": "https://identity.example.test/.well-known/jwks.json",
             "QUANTLAB_OIDC_AUDIENCE": "https://quantlab-api.example.test",
             "QUANTLAB_PUBLIC_ORIGIN": "https://pilot.example.test",
             "QUANTLAB_AUTH0_CLIENT_ID": "public-client",
@@ -121,7 +121,13 @@ class PilotTests(ApiFixture, unittest.TestCase):
         with TemporaryDirectory() as temp:
             path = Path(temp)
             (path / "index.html").write_text("Pilot shell")
-            with patch.object(pilot, "FRONTEND", path):
+            from intelligence.production_config import validate
+            config = dict(os.environ, QUANTLAB_POSTGRES_DSN="host=db.example user=web dbname=archive",
+                          PGSSLMODE="verify-full", PGSSLROOTCERT="/trust/ca.pem",
+                          QUANTLAB_REQUIRE_VERIFIED_DB_TLS="true", QUANTLAB_HOSTED_LIMITS="true",
+                          QUANTLAB_API_ROLES="{}")
+            # This test uses a local Unix socket. Actual production TLS is exercised in the image rehearsal.
+            with patch.object(pilot, "FRONTEND", path), patch.object(pilot, "validate", return_value=validate(config)):
                 app = pilot.create_app()
             with TestClient(app, base_url="https://pilot.example.test") as client:
                 home = client.get("/")

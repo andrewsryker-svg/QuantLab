@@ -1,0 +1,104 @@
+# QuantLab hosted pilot checklist
+
+Prepared December 21, 2026 for merged `main` at `4e324dcd86555277c6f3ccc42f81e297d39b7ea8`. This is a checklist for future, separately authorized setup. No provider resources, accounts, hosted data imports, live inference or scheduled ingestion were activated during 7T. The requirement remains exactly $0/month, with no card on file. The [production deployment guide](production_deployment_guide.md#current-zero-cost-pilot-procedure-7t-december-21-2026) describes the order; the [operations runbook](zero_cost_operations.md) covers failure handling and resource caps.
+
+## A. Preflight and accounts
+
+- [x] PR #2 merged after owner authorization; local and remote `main` matched the merge commit before documentation edits. Its tree matches the previously tested release head. Both architecture commits are ancestors.
+- [x] Public repository, standard Linux runners, no background activation variable configured. The GitHub CI workflow is independent of hosted ingestion. See [PR run](https://github.com/andrewsryker-svg/QuantLab/actions/runs/50704821315) and [main run](https://github.com/andrewsryker-svg/QuantLab/actions/runs/50832237206). Both passed (2m55s and 2m59s). On main the cgroup assertions verified 512 MiB, 0.1 CPU, zero swap and 64 tasks with no OOM kills; main-profile peak memory was 95,932,416 bytes (91.5 MiB).
+- [x] Full local Python suite 153/153, zero skips, including Statsmodels, PostgreSQL and SHA-256 backup/restore. Native C++ build/CTest 1/1, frontend 10/10, pinned static build, actionlint and pip check passed.
+- [ ] Owner approves each actual account/setup step. Check account country/age eligibility, free plan, and payment-free signup. Stop if card verification, a trial that converts to paid, a purchased domain or billing method is required.
+
+| Account | Select only | Limits to monitor |
+| --- | --- | --- |
+| GitHub (existing public repository) | Standard Linux hosted Actions runners, no new billing or storage | Public standard runner execution is free. Keep artifacts/cache export off; private visibility would impose included quotas. |
+| Neon | Free project and one PostgreSQL database | 100 CU-hours/month, 1 GB storage, 5 GB egress per project, six-hour recovery window and one manual snapshot. Compute sleeps after inactivity; provider caps can suspend access. |
+| Auth0 | Free, default tenant domain, SPA and custom API | Up to 25,000 MAU; keep invite-only and well below limits. Custom-domain verification requires a card even on Free. |
+| Render | Hobby workspace, one Free web service, supplied hostname | 512 MB, 0.1 CPU, 750 instance hours/month per workspace, 5 GB outbound and 500 build minutes. Sleeps after 15 minutes, with approximately one-minute wake-up. |
+
+Current plan references reviewed December 21: [Render Free](https://render.com/docs/free), [Render plans](https://render.com/docs/compute-plans), [Render pricing](https://render.com/pricing), [Render no-payment-method overages](https://render.com/docs/faq), [Neon Free](https://neon.com/pricing), [Auth0 Free](https://auth0.com/pricing), [GitHub billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions). Dashboard eligibility, quota enforcement and actual settings remain unverified. Exceeding quotas may interrupt access; keep billing disabled and use local QuantLab rather than upgrading. Monitor utilization at 70% of each allowance and pause work before exhaustion. Verify authentication account protections are available at no cost. Avoid paid SMS, custom domains, external databases or workers.
+
+## B. Neon database (initialize before any web deployment)
+
+- [ ] Create one Free PostgreSQL project in a nearby available region (Ohio or nearby if supported), preferably PostgreSQL 17, and a dedicated empty database named `quantlab`. Choose minimal compute/scale-to-zero. Keep the initial archive empty. No production or historical archive import.
+- [ ] Copy the **direct** DSN privately from the actual database connection panel. Use `sslmode=verify-full` with a trusted CA bundle. Avoid `-pooler` endpoints, `sslmode=require` alone and insecure SSL settings. Retain supported channel binding if supplied; it complements certificate validation. [Neon secure connections](https://neon.com/docs/connect/connect-securely) and [connection pooling](https://neon.com/docs/connect/connection-pooling).
+- [ ] From the approved local checkout, install project dependencies in the existing venv, configure the owner DSN and `QUANTLAB_REQUIRE_VERIFIED_DB_TLS=true`, and use the correct trusted local CA bundle (`PGSSLROOTCERT` may differ from Linux's `/etc/ssl/certs/ca-certificates.crt`). Set `PGSSLMODE=verify-full`. Supply secrets through a private environment/credential file and do not paste them into this document, terminal history, screenshots or Git. Run `PYTHONPATH=python-research .venv/bin/python -m intelligence.pilot init` twice. Verify schema version 3 and `quantlab_pilot_state` exist. An unknown PostgreSQL schema version is rejected; future PostgreSQL migrations need an explicit reviewed migration and backup. The hosted web process only checks version, and never initializes or migrates during requests.
+- [ ] Create a dedicated non-owner web role with unique password. Use SQL role creation (not a dashboard shortcut that may grant `neon_superuser` membership). Inspect role memberships, PUBLIC grants and actual CONNECT/CREATE permissions. In the dedicated database, the following grants were exercised against disposable PostgreSQL 17.12. Use the real database name if different; enter the password interactively with `psql`'s `\password` and keep the owner DSN offline.
+
+```sql
+CREATE ROLE quantlab_web LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT;
+-- In psql, set its password privately with \password quantlab_web.
+GRANT CONNECT ON DATABASE quantlab TO quantlab_web;
+GRANT USAGE ON SCHEMA public TO quantlab_web;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO quantlab_web;
+GRANT INSERT ON ai_jobs, ai_reviews TO quantlab_web;
+GRANT USAGE ON SEQUENCE ai_jobs_id_seq, ai_reviews_id_seq TO quantlab_web;
+```
+
+The web role can read archive records and append jobs/reviews via the server role-checked API. It does not require source writes, updates, deletes, DDL, original analysis insertion, or owner privileges. Check actual Neon role inheritance and PUBLIC grants before relying on these grants. Only later, if explicitly authorized, create the separate `quantlab_background` role using `scripts/ci/background-grants.sql`, with its own direct DSN; the current pilot uses neither this login nor any scheduled processing. A compromised web credential can read the archive and append jobs/reviews, so it remains a high-value server secret. Do not expose it to clients or GitHub Actions.
+
+- [ ] Verify certificate and hostname rejection using disposable test endpoints, then establish an actual Neon direct TLS connection with the configured trusted CA and read-only schema query. Local verified TLS, wrong-host and untrusted-CA rejection passed with sanitized errors. Real Neon TLS remains untested.
+- [ ] Assess `SHOW max_connections`, actual connection use and `pg_stat_activity` during smoke calls. There is intentionally no resident client connection pool. Each request opens and closes a direct PostgreSQL connection, with four concurrent archive connections permitted per web process. Extra requests receive a sanitized 503; a later request can reconnect. The Uvicorn concurrency limit is 24, with one expensive-calculation slot, a five-second connect timeout and a five-second lock timeout. Provider capacity, deployment overlap and wake latency still require measurement. Direct connections preserve session settings and locks. Never substitute the transaction pooler without a reviewed design. Use an owner-only pilot; reassess query deadlines and database concurrency before broader access.
+- [ ] Verify `/api/v1/health` remains 200 without an initialized/reachable DB and `/api/v1/ready` reflects initialization and connectivity. Correct configuration errors before retry; transient DB errors return sanitized 503. The server opens fresh connections, letting later requests recover after database suspension or restart; there is no automatic retry loop or idle connection to keep compute awake. Check actual cold-connect latency within the 5-second connection deadline and retry manually if the first wake-up is slow. Reconfirm on Neon after service sleep. The API suppresses connection exception text, Uvicorn access logs are disabled, and structured background logs omit DSNs. Inspect actual provider logs for accidental exposure without copying them publicly.
+
+## C. Auth0 Free identity
+
+- [ ] Create a dedicated tenant on Free with default hostname. Create an application named QuantLab Pilot, type Single Page Application (public client, token endpoint authentication None). Enable Authorization Code and Refresh Token grants; use Authorization Code with PKCE, rotating refresh tokens and finite lifetimes. A dashboard client ID is public; there is no SPA client secret.
+- [ ] Create the custom API QuantLab Pilot API, identifier `urn:quantlab:pilot-api` if available, RS256 signing, short access-token lifetime (e.g. 15 minutes) and Allow Offline Access. Record the exact issuer (including trailing slash), JWKS URL and API identifier from discovery/config. No ID token or Management API token should authorize the research API.
+- [ ] After the actual assigned Render hostname is known, define `APP_ORIGIN` as the exact HTTPS origin **without trailing slash**. Set Allowed Callback URLs and Allowed Logout URLs to `APP_ORIGIN/`, Allowed Web Origins to `APP_ORIGIN`, and leave wildcard origins and unnecessary CORS origins empty. Configure intended login connections only, restrict signup and invite approved users. Use only included account protection features. Verify actual Auth0 user IDs from User Management.
+- [ ] Keep `QUANTLAB_API_ROLES={}` until identities are verified. Map exact access-token `sub` strings to `viewer`, `researcher`, `reviewer`, or `administrator`; least privilege first. An unmapped valid token gets 403. Client navigation merely reflects the role returned by the authenticated `/account` endpoint. The backend validates RS256 signature via HTTPS JWKS, exact issuer, audience and expiration and subject, rejects unsupported token headers and maps role exclusively on the server. Changing a user's role requires an authorized server configuration update/restart.
+- [ ] Confirm that actual authorization redirects contain `response_type=code`, state, and S256 PKCE challenge; verify callback and same-origin routing, token renewal/rotation, access-token claims, logout URL, expired token rejection, incorrect audience/issuer, unmapped user, unauthorized reviewer/admin requests, and session restoration. Browser memory cache and the pinned Auth0 SPA SDK handle PKCE and renewal; callback uses the SDK to validate state and removes OAuth query parameters; logout returns to the configured root. Signing out does not instantly revoke all previously issued JWTs. Use short expiration and remove the server subject mapping if access must be removed. Never copy browser tokens into logs. [Auth0 SPA SDK](https://auth0.com/docs/libraries/auth0-single-page-app-sdk), [PKCE flow](https://auth0.com/docs/get-started/authentication-and-authorization-flow/authorization-code-flow-with-pkce), [refresh-token setup](https://support.auth0.com/center/s/article/How-to-Use-Refresh-Tokens-in-a-SPA).
+
+## D. Render configuration (future approved deployment only)
+
+- [ ] Select the current free-only Blueprint preview or manually create exactly its equivalent as a single Docker web service. No Render database, cron, worker, persistent disk, pre-deploy hook, paid compute, purchased domain or automatic deploys. Keep the identity/API on one HTTPS origin. Confirm cost preview is $0 and no card exists. Never activate the historical paid plan.
+- [ ] Set the approved merged release SHA, Dockerfile with default build arguments, one instance and `autoDeployTrigger: 'off'`. The production CMD binds `0.0.0.0:${PORT:-10000}` with one Uvicorn process, `--no-proxy-headers`, `--no-access-log`, and `--limit-concurrency 24`. The image uses non-root `USER 10001` and the C++ executable under `/opt/quantlab/bin/quantlab`; numerical threads are capped at one. Health check path `/api/v1/health` deliberately avoids constant DB waking. Check `/api/v1/ready` manually after setup, wake and restart. [Render health checks](https://render.com/docs/health-checks).
+
+| Web service environment setting | Required value |
+| --- | --- |
+| `QUANTLAB_POSTGRES_DSN` | Secret direct verified-TLS DSN for `quantlab_web`, with actual hostname, database and role. Never owner/background DSN. |
+| `QUANTLAB_PUBLIC_ORIGIN` | Assigned HTTPS Render origin, no path, query, port or slash. |
+| `QUANTLAB_AUTH0_CLIENT_ID` | Actual public SPA client ID. |
+| `QUANTLAB_OIDC_ISSUER` | Exact HTTPS Auth0 discovery issuer including trailing slash. |
+| `QUANTLAB_OIDC_JWKS_URL` | Exact HTTPS `jwks_uri` from discovery. |
+| `QUANTLAB_OIDC_AUDIENCE` | Actual custom API identifier. |
+| `QUANTLAB_API_ROLES` | JSON map of verified subjects to server roles; initially `{}`. |
+| `QUANTLAB_HOSTED_LIMITS` | `true` |
+| `QUANTLAB_REQUIRE_VERIFIED_DB_TLS` | `true` |
+| `PGSSLMODE` | `verify-full` |
+| `PGSSLROOTCERT` | `/etc/ssl/certs/ca-certificates.crt` in the Linux image. |
+
+The image rejects any `QUANTLAB_FETCH_FRENCH_DATA` build argument other than `0`. Leave `QUANTLAB_MARKET_DATA_DIR` unset, and supply no live AI keys. `PORT`, image binary, web and Python paths are supplied automatically. Hosted mode uses PostgreSQL directly. The browser `/config.json` supplies public auth settings only. The ephemeral filesystem holds only immutable app assets and temporary calculation output. Preserve hosted request caps documented in [zero-cost operations](zero_cost_operations.md#hosted-quantitative-limits).
+
+- [ ] Run the offline preflight in [zero-cost operations](zero_cost_operations.md#offline-deployment-gate). Copy the required names from `.env.example` to the Render environment dashboard, substituting actual approved values privately. DSN and role mapping are sensitive; client ID, audience, issuer, JWKS URL, public origin and fixed TLS/limit settings are public configuration. Verify the actual Auth0 discovery document agrees with the configured root issuer and same-origin `/.well-known/jwks.json`. The app refuses incomplete, insecure or inconsistent production settings on startup, before accessing the database.
+
+## E. Market data rights and permitted demo scope
+
+The [official French Data Library usage statement](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html) permits academic-style uses such as derived summaries and figures and prohibits redistribution of the data, including distributed software. The [25 portfolio description](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/tw_5_ports.html) credits Fama and French. These are freely downloadable research data with explicit reuse conditions, not a redistributable open data license. Do not publish the raw series or a hosted endpoint returning row-level data or effectively reconstructable series. Seek express written permission for any broader use; if permission requires payment, keep it local. A privately hosted pilot is still distribution through a hosted service, so this checklist excludes the datasets entirely.
+
+| Existing snapshot | Local research | Hosted demo |
+| --- | --- | --- |
+| `25_Portfolios_5x5_Daily_TXT.zip` | Academic-style portfolio research, local source attribution | Exclude |
+| `F-F_Research_Data_Factors_daily_TXT.zip` | CAPM/FF3, VaR research and local figures | Exclude |
+| `F-F_Research_Data_5_Factors_2x3_daily_TXT.zip` | FF5, rolling exposures, attribution, local figures | Exclude |
+| Provenance manifests (source, fetch date, bytes, SHA-256, units) | Retain and verify | Metadata only, may cite the official source; no embedded dataset |
+| QuantLab seeded C++ Monte Carlo results | Available | Available; generated from user-configured parameters without market snapshots |
+| Independently generated synthetic market values | Local CI fixtures available | Potential future demo after accurate synthetic labeling/provenance is implemented and reviewed; current metadata labels the source as French, so do not mount synthetic files as if they were official French observations. |
+| Intelligence archive | Existing local archive, separate rights for source material | Initially empty. No import or scheduled ingestion under this milestone. |
+
+The three local ZIPs match their tracked manifests' recorded bytes and SHA-256. Raw files are Git-ignored and excluded from Docker build context. Keep the image fetch flag disabled. With excluded snapshots, `/quant/assets` reports missing history, historical portfolio/factor/risk/optimization routes return 503, and the existing C++ simulation still works. The unified navigation is preserved. Local full-feature research continues unchanged. Share only original academic-style summary statistics or charts consistent with source conditions and appropriate attribution; before wider sharing, check that no raw data can be reconstructed or downloaded.
+
+## F. Acceptance checks, backups and rollback
+
+Following a separately approved actual deployment:
+
+- [ ] Inspect the exact deployed SHA and dashboard cost estimate; verify public HTTPS, certificate, trusted Host, CSP, HSTS, no-referrer, nosniff, no fixture token form, and `config.json` public settings. Check root static assets and API health; readiness must be 200 for initialized Neon. Verify unauthorized 401, unlisted role 403, role-appropriate actions and actual Auth0 renewal/logout. Confirm no client-controlled role claims authorize operations.
+- [ ] Run small Monte Carlo twice with the same seed, inspect identical terminal samples, and verify historical inputs are reported unavailable. Check the empty archive, authenticated visibility and least-privilege role. Do not enqueue real document jobs, import archives, activate scheduled jobs or enable live providers. If a later synthetic policy fixture is approved, verify review and deletion restrictions on a disposable archive first.
+- [ ] Observe free-service cold starts and readiness recovery after legitimate idle periods. Test actual DB connection/wake, app restart and archive persistence without keepalives. Record elapsed time, peak memory/CPU and database usage. The constrained CI measured synthetic workloads only; full real historical workloads are not part of the hosted pilot. Inspect actual Render health-check Host and rate-limit behavior behind its proxy.
+- [ ] In an independently controlled encrypted local destination, take a manual logical export before any real research is stored or migrated. Verify SHA-256, restore into a disposable local PostgreSQL target, compare all 20 archive tables plus schema/pilot state and source hashes. Test only synthetic local backups in this milestone. Neon Free's limited snapshot/restore history does not substitute for independent copies. Monitor storage, compute and egress before backups so exports can complete; pause writes when approaching quotas. See [backup procedure](zero_cost_operations.md#backup-and-recovery).
+- [ ] For failure, leave background disabled, pause new writes, select a prior reviewed schema-compatible free deployment if available or suspend service and continue locally. Restore only into an isolated database, verify exact hashes and decisions before any authorized repoint, and account for writes since backup. Revoke exposed credentials, rotate DSNs, set subject map to `{}` to suspend access, and recheck TLS/auth/health/readiness. Do not buy capacity to recover access.
+- [ ] Record provider Free plans, zero-card state, measured limits, actual cold/reconnect and Auth0 outcomes, and a verified backup/restore before considering a real hosted release. Keep total recurring cost $0. Any fee, quota or policy issue stops the hosted pilot.
+
+## Readiness assessment
+
+The code is prepared for a small gated free pilot based on passing local tests and the constrained synthetic Linux rehearsal. Local verified PostgreSQL TLS and restricted web grants establish compatibility with a real PostgreSQL server, while provider-specific network, tenant, billing, connection usage, cold-start and data-rights conditions still require authorized account-level verification. No production-service claim is made. Hosted historical research with the existing French snapshots is blocked by the source's redistribution terms. A hosted Monte Carlo and empty intelligence workspace can be rehearsed without those datasets.

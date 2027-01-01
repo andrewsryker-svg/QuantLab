@@ -65,11 +65,13 @@ run_python --network none --user "$runner_user" \
 docker network create --internal "$network" >/dev/null
 password=$(openssl rand -hex 24)
 background_password=$(openssl rand -hex 24)
-db_env=(--env "QUANTLAB_POSTGRES_DSN=postgresql://quantlab:$password@db.test:5432/rehearsal" --env PGSSLMODE=disable)
-worker_env=(--env "QUANTLAB_POSTGRES_DSN=postgresql://quantlab_background:$background_password@db.test:5432/rehearsal" --env PGSSLMODE=disable --env QUANTLAB_ARCHIVE_STORAGE_LIMIT_BYTES=700000000 --env QUANTLAB_PILOT_BACKGROUND_ENABLED=true)
+tls_env=(--env PGSSLMODE=verify-full --env PGSSLROOTCERT=/trust/ca.pem --env QUANTLAB_REQUIRE_VERIFIED_DB_TLS=true --mount "type=bind,src=$temp/trust,dst=/trust,readonly")
+db_env=(--env "QUANTLAB_POSTGRES_DSN=postgresql://quantlab:$password@db.test:5432/rehearsal" "${tls_env[@]}")
+worker_env=(--env "QUANTLAB_POSTGRES_DSN=postgresql://quantlab_background:$background_password@db.test:5432/rehearsal" "${tls_env[@]}" --env QUANTLAB_ARCHIVE_STORAGE_LIMIT_BYTES=700000000 --env QUANTLAB_PILOT_BACKGROUND_ENABLED=true)
 docker run -d "${platform[@]}" --name "$database" --network "$network" --network-alias db.test \
     --env POSTGRES_USER=quantlab --env "POSTGRES_PASSWORD=$password" --env POSTGRES_DB=rehearsal \
-    postgres:17-bookworm >/dev/null
+    --mount "type=bind,src=$temp/database,dst=/fixtures-db,readonly" --entrypoint bash \
+    postgres:17-bookworm -c 'install -o postgres -g postgres -m 600 /fixtures-db/server-key.pem /tmp/pg-server.key && install -o postgres -g postgres -m 644 /fixtures-db/server.pem /tmp/pg-server.crt && exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/pg-server.crt -c ssl_key_file=/tmp/pg-server.key' >/dev/null
 for attempt in {1..60}; do
     if docker exec "$database" pg_isready -h 127.0.0.1 -U quantlab -d rehearsal >/dev/null; then
         break
@@ -94,11 +96,10 @@ start_app() {
     docker run -d "${platform[@]}" --name "$name" --network "$network" --network-alias app.test \
     "${constraints[@]}" --env QUANTLAB_HOSTED_LIMITS=true \
     "${db_env[@]}" --env QUANTLAB_PUBLIC_ORIGIN=https://app.test \
-    --env QUANTLAB_AUTH0_CLIENT_ID=rehearsal-client --env QUANTLAB_OIDC_ISSUER=https://identity.test:8443/ \
-    --env QUANTLAB_OIDC_JWKS_URL=https://identity.test:8443/jwks.json \
-    --env QUANTLAB_OIDC_AUDIENCE=quantlab-container-rehearsal --env "QUANTLAB_API_ROLES=$role_map" \
+    --env QUANTLAB_AUTH0_CLIENT_ID=rehearsal-client --env QUANTLAB_OIDC_ISSUER=https://identity.test/ \
+    --env QUANTLAB_OIDC_JWKS_URL=https://identity.test/.well-known/jwks.json \
+    --env QUANTLAB_OIDC_AUDIENCE=urn:quantlab:container-rehearsal --env "QUANTLAB_API_ROLES=$role_map" \
     --env SSL_CERT_FILE=/trust/ca.pem --env QUANTLAB_MARKET_DATA_DIR=/market \
-    --mount "type=bind,src=$temp/trust,dst=/trust,readonly" \
     --mount "type=bind,src=$temp/market,dst=/market,readonly" "$@" "$image" >/dev/null
 }
 
